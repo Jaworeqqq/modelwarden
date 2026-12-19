@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Added a Windows and Ubuntu history v1 compatibility check against a pinned
+  earlier CLI. It compares score and gate JSON, verifies baseline and export
+  preservation across rollback, and checks refusal of unknown store versions.
 - Unified branch and pre-publication checks for installed wheels and source
   archives. `python tools/check_dist.py dist` exercises CLI and SDK agreement,
   policy and pack decisions, streaming, history exports and evidence verification.

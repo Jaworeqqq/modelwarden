@@ -20,9 +20,9 @@ carry forward a passing result from a different revision.
   replay scores 2/100. Its default evaluation must exit `1`, not `0` or `2`.
 - [ ] Run the [policy review examples](../README.md#policy-review) outside the
   checkout with both installed distributions. Check the two distinct non-pass
-  statuses, unchanged legacy comparison and schema tests. Open a copy of a v1
-  history store, verify its baselines and exports, and reopen it with the prior
-  version. Keep the original closed and untouched.
+  statuses, unchanged legacy comparison and schema tests. Check the
+  [history rehearsal](#history-rehearsal) on both platforms and repeat with
+  the actual prior release if it differs from the pinned revision.
 - [ ] Reproduce both [control packs](../README.md#open-control-packs) from the
   installed wheel and source archive. Review the *reasons*, not just exit 1.
   Verify `datasets breakdown` still reports ten families for the multilingual
@@ -71,7 +71,30 @@ internal modules and dashboard HTTP routes are not SDK entry points.
 | `breakdown`, `stream` | Keep built-in dataset identities and family counts. Streaming aggregates must match the equivalent replay without per-case outcomes. |
 | `runs`, `verify` | Compare an exported score to the original and verify the new bundle. This checks a round trip, not compatibility with an older database or proof of authorship. |
 
-For a history rollback rehearsal, stop writers and keep the original database
+## History rehearsal
+
+CI runs [check_history.py](../tools/check_history.py) on Windows and Ubuntu
+with Python 3.12. To reproduce it from a clone containing the pinned commit,
+use an unused sibling directory for the earlier source tree:
+
+```sh
+git worktree add --detach ../modelwarden-history-v1 56bd7cdca0c39eb60e436c0fe51cf11c7496a958
+python tools/check_history.py ../modelwarden-history-v1
+git worktree remove ../modelwarden-history-v1
+```
+
+Only pass a trusted checkout: the tool executes both versions of the CLI in
+separate Python processes. It accepts no user database. The older CLI writes
+a synthetic score and pins a baseline. The candidate opens a SQLite backup,
+appends a custom dataset score and hands the copy back to the older CLI for
+readback and another write. The candidate checks the result and baseline.
+The test compares v1 and v2 scores and passing and failing gate JSON, checks
+that the original stays byte-identical and rejects a future database version
+for both reads and writes without changing that copy.
+
+This is a same-schema compatibility check against a development commit, not
+a migration or proof that every historical release can read every database.
+For a real rollback rehearsal, stop writers and keep the original database
 closed. Take a consistent SQLite backup, test a disposable copy with the
 candidate, compare named baselines and exported scores, then reopen the copy
 with the previous installation. If it cannot read the result, retain the copy

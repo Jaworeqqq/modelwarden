@@ -51,6 +51,29 @@ jobs:
       - name: pytest
         run: pytest -q
 
+  history-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 56bd7cdca0c39eb60e436c0fe51cf11c7496a958
+          path: previous
+          sparse-checkout: src/modelwarden
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Rehearse history v1 upgrade and rollback
+        run: python candidate/tools/check_history.py previous
+
   evaluation:
     runs-on: ubuntu-latest
     steps:
