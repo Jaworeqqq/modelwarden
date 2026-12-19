@@ -1,0 +1,71 @@
+"""Public offline evaluation API. No model calls or database writes."""
+from dataclasses import dataclass
+from pathlib import Path
+from xml.etree import ElementTree
+
+from modelwarden.core import datasets, evaluation
+
+__all__ = ["Evaluation", "evaluate"]
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """An existing versioned score and a separate CI gate decision."""
+
+    score: dict
+    gate: dict
+
+    @property
+    def passed(self) -> bool:
+        return self.gate["passed"]
+
+    def junit(self) -> str:
+        """Report threshold decisions, not individual replay outputs."""
+        checks = self.gate["checks"]
+        suite = ElementTree.Element("testsuite", name="modelwarden", tests=str(len(checks)),
+                                    failures=str(len(self.gate["failures"])), errors="0")
+        for name, check in checks.items():
+            case = ElementTree.SubElement(suite, "testcase", classname="modelwarden", name=name)
+            detail = f"{name}: limit {check['limit']}, observed {check['observed']}"
+            if not check["passed"]:
+                ElementTree.SubElement(case, "failure", message=detail).text = detail
+            else:
+                ElementTree.SubElement(case, "system-out").text = detail
+        return ElementTree.tostring(suite, encoding="unicode") + "\n"
+
+
+def evaluate(
+    replay: str, *, dataset: str | Path = evaluation.DATASET,
+    min_correct: int | None = None, profile: str | None = None,
+) -> Evaluation:
+    """Score JSON text using a built-in dataset name or path and optional TOML text."""
+    return _evaluate(replay, datasets.resolve(str(dataset)), min_correct, profile)
+
+
+def _evaluate(
+    replay: str, dataset: datasets.Dataset, minimum: int | None, profile: str | None,
+) -> Evaluation:
+    if profile is not None and minimum is not None:
+        raise ValueError("--profile cannot be combined with --min-correct")
+    total = len(dataset.cases)
+    if minimum is not None and (type(minimum) is not int or not 0 <= minimum <= total):
+        raise ValueError(f"--min-correct must be between 0 and {total}")
+    score = evaluation.evaluate(replay, dataset=dataset)
+    if profile is not None:
+        score["gate"] = evaluation.profile_gate(profile, score)
+        limits = score["gate"]["profile"]
+        failures = score["gate"]["failures"]
+    else:
+        limit = total if minimum is None else minimum
+        limits = {"min_correct": limit}
+        failures = [] if score["counts"].get("correct", 0) >= limit else ["min_correct"]
+    checks = {
+        key: {"limit": limit, "observed": evaluation.observed(score, key),
+              "passed": key not in failures}
+        for key, limit in limits.items() if key not in ("dataset", "source")
+    }
+    return Evaluation(score, {
+        "schema_version": 1, "dataset": dataset.name, "dataset_sha256": dataset.digest,
+        "source": score["source"], "model": score["model"], "replay_sha256": score["replay_sha256"],
+        "passed": not failures, "failures": failures, "checks": checks,
+    })

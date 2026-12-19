@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Added `modelwarden.sdk.evaluate`, versioned gate JSON and JUnit XML for
+  offline evaluations. The CI mock job retains both reports on gate failure.
+  Existing score JSON and evaluation exit codes are unchanged.
 - Added reproducible `runs bundle` archives with a saved evaluation, offline
   HTML, scoped control coverage and a SHA-256 manifest. `verify` checks them
   offline with an optional externally trusted archive digest.

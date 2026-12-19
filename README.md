@@ -13,6 +13,7 @@ no runtime dependencies in the core install.
 
 | Task | Command | What to review |
 |---|---|---|
+| Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
 | Check a shared [evidence bundle](#evidence-bundles) | `modelwarden verify evidence.zip` | Manifest checksums and the archive digest |
 | Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
@@ -347,6 +348,47 @@ Either nonempty list causes exit `1`. `evaluate` puts `gate` at the top level.
 Each JSON score includes `replay_sha256` for the original UTF-8 file bytes,
 including line endings and any BOM. The digest identifies the input; it does
 not verify who produced it or which model ran.
+
+#### Python SDK and CI reports
+
+From the checkout with ModelWarden installed, score a saved JSON replay once
+and produce both reports without contacting a model or writing to history:
+
+```python
+import json
+from pathlib import Path
+
+from modelwarden.sdk import evaluate
+
+replay = Path("examples/colors-replay.json").read_bytes().decode("utf-8")
+result = evaluate(replay, dataset="examples/colors.jsonl")
+gate = json.dumps(result.gate, indent=2) + "\n"
+Path("gate.json").write_text(gate, encoding="utf-8", newline="")
+Path("junit.xml").write_text(result.junit(), encoding="utf-8", newline="")
+raise SystemExit(0 if result.passed else 1)
+```
+
+`evaluate` accepts replay **text**, not a filename. Reading bytes before decoding
+preserves line endings for the replay digest. `dataset` accepts a built-in name
+or local path and defaults to `label-policy-v1`. Set `min_correct` (default: all)
+or pass TOML **text** as `profile`, never both. Invalid inputs raise `ValueError`;
+file access can raise `OSError`. A failed threshold returns an `Evaluation` with
+`passed=False`. Its `score` retains the existing v1 or v2 score format.
+
+For one report, use either CLI command:
+
+```bash
+modelwarden evaluate examples/colors-replay.json --dataset examples/colors.jsonl -f gate -o gate.json
+modelwarden evaluate examples/colors-replay.json --dataset examples/colors.jsonl -f junit -o junit.xml
+```
+
+The [gate JSON](docs/gate-v1.schema.json) identifies the replay and dataset,
+lists failed limits and gives each check's `limit`, `observed` and `passed`.
+JUnit counts thresholds, not individual answers. Both formats retain CLI exit
+codes: 0 for pass, 1 for failed limits (report still written), 2 for input or
+usage errors. Gate JSON includes model metadata; review it before sharing.
+The [Actions evaluation job](.github/workflows/ci.yml) uploads both files as
+`mock-evaluation` even when the gate fails. It tests a mock, not a live model.
 
 #### Replay metadata
 

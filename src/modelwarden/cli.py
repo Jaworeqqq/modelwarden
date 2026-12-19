@@ -110,6 +110,8 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("replays", nargs=size, type=Path, metavar="REPLAY")
         command.add_argument("--dataset", help="built-in name or JSON/JSONL path")
         formats = ("console", "json") if name == "compare" else ("console", "json", "csv", "html")
+        if name == "evaluate":
+            formats += ("gate", "junit")
         command.add_argument("-f", "--format", choices=formats,
                              default="html" if name == "report" else "console")
         command.add_argument("-o", "--output", type=Path)
@@ -391,12 +393,7 @@ def _evaluation(args: argparse.Namespace) -> int:
 
     profile = getattr(args, "profile", None)
     minimum = getattr(args, "min_correct", None)
-    if profile and minimum is not None:
-        raise ValueError("--profile cannot be combined with --min-correct")
     dataset = resolve(args.dataset if args.dataset is not None else DATASET)
-    total = len(dataset.cases)
-    if minimum is not None and not 0 <= minimum <= total:
-        raise ValueError(f"--min-correct must be between 0 and {total}")
     inputs = list(args.replays)
     if profile:
         inputs.append(profile)
@@ -415,21 +412,30 @@ def _evaluation(args: argparse.Namespace) -> int:
             raise ValueError("database must not overwrite an input")
     if output and output.exists() and any(output.samefile(path) for path in inputs):
         raise ValueError("output must not overwrite a replay, dataset or profile")
-    reports = [evaluate(path.read_bytes().decode("utf-8"), dataset=dataset)
-               for path in args.replays]
+    decision = None
+    if args.command == "evaluate":
+        from modelwarden.sdk import _evaluate
+
+        decision = _evaluate(args.replays[0].read_bytes().decode("utf-8"), dataset, minimum,
+                             profile.read_text(encoding="utf-8-sig") if profile else None)
+        reports = [decision.score]
+    else:
+        reports = [evaluate(path.read_bytes().decode("utf-8"), dataset=dataset)
+                   for path in args.replays]
     if args.command == "consistency":
         print(json.dumps(consistency(reports), indent=2))
         return EXIT_OK
     if len({report["source"] for report in reports}) > 1:
         raise ValueError("expected matching sources")
     candidate = reports[-1]
-    failed = False
+    failed = decision is not None and not decision.passed
     if profile:
-        gate = profile_gate(profile.read_text(encoding="utf-8-sig"), candidate)
-        candidate["gate"] = gate
-        failed = bool(gate["failures"])
+        if decision is None:
+            candidate["gate"] = profile_gate(profile.read_text(encoding="utf-8-sig"), candidate)
+        failures = candidate["gate"]["failures"]
+        failed = bool(failures)
         if failed:
-            print("Failed profile limits: " + ", ".join(gate["failures"]), file=sys.stderr)
+            print("Failed profile limits: " + ", ".join(failures), file=sys.stderr)
     if args.command == "compare":
         before, after = reports
         changes = compare(before, after, dataset=dataset)
@@ -440,10 +446,12 @@ def _evaluation(args: argparse.Namespace) -> int:
             text = render(reports, "console").rstrip()
             for name, cases in changes.items():
                 text += f"\n{name} ({len(cases)}): {', '.join(cases) or 'none'}"
+    elif decision is not None and args.format == "gate":
+        text = json.dumps(decision.gate, indent=2)
+    elif decision is not None and args.format == "junit":
+        text = decision.junit()
     else:
         text = render(reports, args.format)
-        if args.command == "evaluate" and not profile:
-            failed = candidate["counts"].get("correct", 0) < (total if minimum is None else minimum)
     if not text.endswith("\n"):
         text += "\n"
     if store:

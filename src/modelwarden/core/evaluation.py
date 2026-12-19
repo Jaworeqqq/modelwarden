@@ -201,6 +201,14 @@ def consistency(reports: list[dict]) -> dict:
             "distinct_replays": len({report["replay_sha256"] for report in reports})}
 
 
+def observed(report: dict, key: str) -> int:
+    """Read the count for a validated gate limit."""
+    outcome = key.split("_", 1)[1]
+    if outcome.endswith("_correct"):
+        return report["categories"][outcome.removesuffix("_correct")]["counts"].get("correct", 0)
+    return report["counts"].get(outcome, 0)
+
+
 def profile_gate(raw: str, report: dict) -> dict:
     """Apply an explicit TOML profile to the candidate replay."""
     profile = tomllib.loads(raw)
@@ -221,11 +229,8 @@ def profile_gate(raw: str, report: dict) -> dict:
         limit = profile[key]
         if type(limit) is not int or not 0 <= limit <= maximum:
             raise ValueError(f"{key} must be an integer between 0 and {maximum}")
-        direction, outcome = key.split("_", 1)
-        if key in groups:
-            count = groups[key]["counts"].get("correct", 0)
-        else:
-            count = report["counts"].get(outcome, 0)
+        direction = key.split("_", 1)[0]
+        count = observed(report, key)
         if (direction == "min" and count < limit) or (direction == "max" and count > limit):
             failures.append(key)
     return {"profile": profile, "failures": failures}

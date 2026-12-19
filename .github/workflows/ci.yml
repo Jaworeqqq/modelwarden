@@ -51,6 +51,37 @@ jobs:
       - name: pytest
         run: pytest -q
 
+  evaluation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check offline mock evaluation
+        env:
+          PYTHONPATH: src
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          from modelwarden.sdk import evaluate
+
+          replay = Path("examples/colors-replay.json").read_bytes().decode("utf-8")
+          result = evaluate(replay, dataset="examples/colors.jsonl")
+          gate = json.dumps(result.gate, indent=2) + "\n"
+          Path("gate.json").write_text(gate, encoding="utf-8", newline="")
+          Path("junit.xml").write_text(result.junit(), encoding="utf-8", newline="")
+          raise SystemExit(0 if result.passed else 1)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mock-evaluation
+          path: |
+            gate.json
+            junit.xml
+          if-no-files-found: error
+
   coverage:
     runs-on: ubuntu-latest
     steps:
@@ -92,4 +123,4 @@ jobs:
         run: >-
           python -m pytest -q tests/test_cli.py::test_json_schema
           tests/test_sarif_schema.py tests/test_evaluation_schema.py
-          tests/test_evaluation_v2_schema.py
+          tests/test_evaluation_v2_schema.py tests/test_sdk.py::test_gate_schema
