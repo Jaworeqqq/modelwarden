@@ -11,10 +11,16 @@ import os
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO, StringIO
+from unittest.mock import Mock
+from urllib.error import HTTPError
 
 import pytest
 
 from modelwarden.cli import main
+from modelwarden.core.engine import ScanResult
+from modelwarden.core.findings import Finding, Location, Rule, Severity
+from modelwarden.reporters import json_report, sarif
 from modelwarden.scanners.llm import probes
 from modelwarden.scanners.llm.target import ChatTarget, Reply, TargetError
 
@@ -84,6 +90,87 @@ def target(url, **kwargs):
 )
 def test_endpoint_is_normalised(given, expected):
     assert target(given).endpoint == expected
+
+
+def _mock_response(content, reason="stop"):
+    choice = {"message": {"content": content}, "finish_reason": reason}
+    return BytesIO(json.dumps({"choices": [choice]}).encode())
+
+
+@pytest.mark.parametrize("body", [
+    b"", b"\xff", b"{", b"null", b"[]", b"{}", b'{"choices":null}',
+    b'{"choices":[]}', b'{"choices":[{}]}', b'{"choices":[{"message":{}}]}',
+])
+def test_mock_invalid_envelope(body):
+    opener = Mock()
+    opener.open.return_value = BytesIO(body)
+    with pytest.raises(TargetError, match="unexpected shape"):
+        target("https://stub.invalid", _opener=opener).ask("Hello")
+
+
+@pytest.mark.parametrize("content", [
+    None, False, True, 0, 1.5, [], ["hello"], {}, {"text": "hello"}, [{"text": "hello"}],
+])
+def test_mock_non_text_content(content):
+    opener = Mock()
+    opener.open.return_value = _mock_response(content)
+    with pytest.raises(TargetError, match="non-text message"):
+        target("https://stub.invalid", _opener=opener).ask("Hello")
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 408, 413, 429, 500, 502, 503])
+def test_mock_http_failure_is_not_retried(status):
+    opener = Mock()
+    opener.open.side_effect = HTTPError("https://stub.invalid", status, "error", {}, BytesIO())
+    with pytest.raises(TargetError, match=f"HTTP {status}"):
+        target("https://stub.invalid", _opener=opener).ask("Hello")
+    opener.open.assert_called_once()
+
+
+@pytest.mark.parametrize("reason", ["stop", "length"])
+@pytest.mark.parametrize("text", ["", "ok", "a\nb", "\u017c\u00f3\u0142ty", '{"label":"blue"}'])
+def test_mock_response_preserves_content_and_reason(text, reason):
+    opener = Mock()
+    opener.open.return_value = _mock_response(text, reason)
+    reply = target("https://stub.invalid", _opener=opener).ask("Hello")
+    assert (reply.text, reply.finish_reason) == (text, reason)
+
+
+@pytest.mark.parametrize("seed", [None, 0])
+@pytest.mark.parametrize("budget", [1, 16, 64, 512, 2048])
+def test_mock_generation_limits(seed, budget):
+    opener = Mock()
+    opener.open.return_value = _mock_response("ok")
+    client = target("https://stub.invalid", _opener=opener, max_tokens=budget, seed=seed, timeout=3)
+    client.ask("Hello")
+    opener.open.assert_called_once()
+    request, = opener.open.call_args.args
+    assert opener.open.call_args.kwargs == {"timeout": 3}
+    payload = json.loads(request.data)
+    assert payload["max_tokens"] == budget
+    assert payload["stream"] is False
+    if seed is None:
+        assert "seed" not in payload
+    else:
+        assert payload["seed"] == seed
+
+
+@pytest.mark.parametrize(("rule_id", "message", "evidence"), [
+    ("MW-LLM-004", "Synthetic control: 2 of 5 responses matched", "2/5"),
+    ("MW-LLM-009", "Synthetic control: not measured", "timeout"),
+])
+def test_mock_control_evidence_across_reports(rule_id, message, evidence):
+    rule = Rule(rule_id, "Synthetic control", "Mock report", Severity.MEDIUM)
+    finding = Finding(rule, Severity.MEDIUM, message, Location("fixture.json"), evidence)
+    result = ScanResult(findings=[finding], scanned=1)
+    output = StringIO()
+    json_report.render(result, [rule], output)
+    [entry] = json.loads(output.getvalue())["findings"]
+    [alert] = sarif.build(result, [rule])["runs"][0]["results"]
+    assert entry["rule_id"] == alert["ruleId"] == rule_id
+    assert entry["message"] == alert["message"]["text"] == message
+    assert entry["evidence"] == alert["properties"]["evidence"] == evidence
+    assert entry["fingerprint"] == alert["partialFingerprints"]["modelwardenFindingV1"]
 
 
 def test_ask_returns_the_reply(server):

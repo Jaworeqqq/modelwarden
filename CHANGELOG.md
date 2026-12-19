@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Added 50 in-memory chat client tests and two synthetic JSON/SARIF checks
+  for partial and unavailable guardrail measurements. These test the client
+  and report formats, not the effectiveness of a model's guardrails.
 - Added offline `doctor` diagnostics with console and JSON output.
 - Added a synthetic JSON rendering benchmark with time and allocation thresholds.
 - Validate clean and populated SARIF reports against a pinned 2.1.0 schema in CI.
