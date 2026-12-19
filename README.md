@@ -13,6 +13,7 @@ no runtime dependencies in the core install.
 
 | Task | Command | What to review |
 |---|---|---|
+| Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
 | Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
 | Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
 | Review an MCP client | `modelwarden scan .mcp.json` | Launch commands, unpinned versions and stored credentials |
@@ -221,6 +222,33 @@ The SQLite file contains scores, case IDs, hashes, gate settings and declared
 metadata, not raw answers or dataset records. Keep it private. The example
 filename is ignored by Git; choose a location outside the repository for other
 filenames. The store is local and editable, not a tamper-proof audit log.
+
+#### Local dashboard
+
+After [saving a run](#saved-runs), open the existing database in read-only mode:
+
+```bash
+modelwarden dashboard --db modelwarden-history.db
+```
+
+Open the printed address (default `http://127.0.0.1:8765/`). Use `--port 0`
+to request a free port. Stop the server with Ctrl+C. The dashboard serves
+bundled HTML, CSS and JavaScript without external requests or telemetry.
+It binds only to IPv4 loopback and has no login. Use it on a trusted machine:
+other local processes can read the displayed data. Do not forward the port.
+
+The chart plots percent correct in save order for the same model, source and
+dataset fingerprint. Select a point or run to inspect it. The default comparison
+uses the previous run in that series. The selector also offers compatible runs
+from other models and marks named baselines with `@`. The Cases tab initially
+filters to regressions when any exist. Policy shows the saved gate decision,
+which is independent of the comparison. Evidence shows reported settings and
+hashes. Refresh reloads the database without modifying it.
+
+Export downloads the complete selected score, or both scores in comparison
+order, as JSON, CSV or standalone HTML. Case filters affect only the display.
+Use No comparison for a single JSON score. Downloads can contain model names,
+case IDs and metadata; treat them as private.
 
 #### Additional datasets
 

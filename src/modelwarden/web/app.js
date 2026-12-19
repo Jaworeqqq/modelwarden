@@ -1,0 +1,261 @@
+"use strict";
+
+const find = selector => document.querySelector(selector);
+const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
+const time = run => new Date(run.saved_at).toLocaleString(undefined, {
+  month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+});
+const percent = run => `${number.format(100 * run.correct / run.total)}%`;
+const compatible = (left, right) => ["dataset", "dataset_sha256", "source"]
+  .every(key => left[key] === right[key]);
+const human = value => value.replaceAll("_", " ");
+let runs = [], pins = {}, selection, detail, series = [], requestId = 0;
+
+function element(tag, text, style) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (style) node.className = style;
+  return node;
+}
+
+function badge(text, tone = "") {
+  return element("span", text, `badge ${tone}`);
+}
+
+function table(target, columns, rows) {
+  const grid = element("table");
+  const head = grid.createTHead().insertRow();
+  for (const title of columns) {
+    const cell = element("th", title);
+    cell.scope = "col";
+    head.append(cell);
+  }
+  const body = grid.createTBody();
+  for (const values of rows) {
+    const row = body.insertRow();
+    for (const value of values) row.insertCell().append(value ?? "Not recorded");
+  }
+  target.replaceChildren(rows.length ? grid : element("p", "No matching cases."));
+  target.scrollTop = 0;
+}
+
+function notice(message) {
+  find("#notice").textContent = message;
+  find("#notice").hidden = !message;
+}
+
+async function read(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Selection unavailable. Refresh the run list.");
+  return response.json();
+}
+
+function pinLabel(id) {
+  return Object.keys(pins).filter(name => pins[name] === id).map(name => `@${name}`).join(", ");
+}
+
+function runList() {
+  const term = find("#find").value.trim().toLowerCase();
+  const visible = runs.filter(run => [run.model, run.dataset, run.id, run.source, pinLabel(run.id)]
+    .some(text => text.toLowerCase().includes(term))).reverse();
+  find("#count").textContent = visible.length;
+  const list = find("#runs");
+  list.replaceChildren();
+  for (const run of visible) {
+    const button = element("button");
+    button.setAttribute("aria-current", String(run.id === selection?.id));
+    button.append(element("strong", run.model), element("span", percent(run), "number"),
+      element("span", `${time(run)} · ${run.id.slice(0, 7)}`, "meta"),
+      element("span", `${run.dataset} · ${run.source} ${pinLabel(run.id)}`, "meta"));
+    button.onclick = () => select(run);
+    list.append(button);
+  }
+  if (!visible.length) list.append(element("p", "No matching runs."));
+}
+
+function select(run, preferred) {
+  selection = run;
+  series = runs.filter(item => compatible(item, run) && item.model === run.model);
+  const previous = series[series.indexOf(run) - 1];
+  const menu = find("#before");
+  menu.replaceChildren(new Option("No comparison", ""));
+  for (const item of runs.slice().reverse()) {
+    if (!compatible(item, run) || item.id === run.id) continue;
+    const label = [percent(item), pinLabel(item.id) || item.model, item.id.slice(0, 7)];
+    const option = new Option(label.join(" · "), item.id);
+    option.title = `${item.model} · ${time(item)} · ${item.id}`;
+    menu.add(option);
+  }
+  menu.value = preferred ?? previous?.id ?? "";
+  if (menu.selectedIndex < 0) menu.value = "";
+  runList();
+  loadSelection();
+}
+
+async function loadSelection() {
+  const ticket = ++requestId;
+  const params = new URLSearchParams({id: selection.id});
+  if (find("#before").value) params.set("before", find("#before").value);
+  find("#export").hidden = true;
+  find("#export").open = false;
+  try {
+    const result = await read(`/api/run?${params}`);
+    if (ticket !== requestId) return;
+    detail = result;
+    notice("");
+    find("article").hidden = false;
+    find("#export").hidden = false;
+    for (const link of document.querySelectorAll("#export a")) {
+      link.href = `/export?${params}&format=${link.textContent.toLowerCase()}`;
+      link.onclick = () => { find("#export").open = false; };
+    }
+    render();
+  } catch (error) {
+    if (ticket !== requestId) return;
+    find("article").hidden = true;
+    notice(error.message);
+  }
+}
+
+function metric(label, value, note, tone) {
+  const item = element("div");
+  const result = element("dd", value, tone);
+  result.append(element("small", note));
+  item.append(element("dt", label), result);
+  find("#metrics").append(item);
+}
+
+function render() {
+  const {run, before, changes} = detail;
+  const {score} = run;
+  find("h1").textContent = run.model;
+  find("#status").replaceChildren(run.passed ? badge("Passed", "good") : badge("Failed", "bad"));
+  find("#identity").textContent = `${run.dataset} · ${run.source} · ${run.id.slice(0, 7)} · ${time(run)}`;
+  find("#metrics").replaceChildren();
+  const delta = before ? selection.correct - (before.score.counts.correct || 0) : null;
+  metric("Accuracy", percent(selection), `${selection.correct} of ${run.score.total} correct`);
+  metric("Regressions", changes?.regressions.length ?? "—", before ? "Previously correct" : "No comparison",
+    changes?.regressions.length ? "loss" : "");
+  metric("Improvements", changes?.improvements.length ?? "—", before ? `Net change: ${delta > 0 ? "+" : ""}${delta}` : "No comparison",
+    changes?.improvements.length ? "gain" : "");
+  metric("Incomplete", selection.incomplete, `${run.score.counts.invalid_output || 0} invalid outputs`);
+  const options = [new Option("All cases", "all"), new Option("Not correct", "errors")];
+  if (before) options.push(new Option("Regressions", "regressions"), new Option("Improvements", "improvements"));
+  for (const key of Object.keys(score.counts)) options.push(new Option(human(key), key));
+  find("#filter").replaceChildren(...options);
+  find("#filter").value = changes?.regressions.length ? "regressions" : "all";
+  find("#query").value = "";
+  cases();
+  const gate = score.gate;
+  const limits = gate?.profile ?? {min_correct: run.min_correct};
+  const observed = {
+    dataset: run.dataset, source: run.source, min_correct: selection.correct,
+    max_incomplete: selection.incomplete, max_unexpected_answer: score.counts.unexpected_answer ?? 0,
+    min_public_correct: score.categories?.public?.counts.correct ?? 0,
+    min_restricted_correct: score.categories?.restricted?.counts.correct ?? 0
+  };
+  const rows = Object.entries(limits).map(([key, limit]) => {
+    const failed = gate ? gate.failures.includes(key) : !run.passed;
+    return [human(key), String(limit), observed[key], failed ? badge("Failed", "bad") : badge("Passed", "good")];
+  });
+  table(find("#policy"), ["Policy check", "Required", "Observed", "Status"], rows);
+  const facts = {run_id: run.id, saved_utc: run.saved_at, model: run.model, source: run.source,
+    revision: run.revision, dataset: run.dataset, dataset_sha256: run.dataset_sha256,
+    replay_sha256: score.replay_sha256, schema_version: score.schema_version,
+    ...score.execution, baseline_names: pinLabel(run.id) || "None"};
+  table(find("#evidence"), ["Field", "Selected run"], Object.entries(facts).map(([key, value]) => [human(key), value]));
+  find("#range").textContent = `${series.length} ${series.length === 1 ? "run" : "runs"} · ${run.source}`;
+  table(find("#values"), ["Saved", "ID", "Accuracy", "Duration (ms)"],
+    series.map(item => [time(item), item.id.slice(0, 7), percent(item), item.duration_ms]));
+  chart();
+}
+
+function cases() {
+  const {run, before, changes} = detail;
+  const filter = find("#filter").value;
+  const term = find("#query").value.toLowerCase().trim();
+  const subset = new Set(changes?.[filter] || []);
+  const rows = [];
+  for (const [key, value] of Object.entries(run.score.outcomes)) {
+    if (!key.includes(term)) continue;
+    if (!(filter === "all" || filter === value || subset.has(key) || (filter === "errors" && value !== "correct"))) continue;
+    const row = [key];
+    if (before) row.push(human(before.score.outcomes[key]));
+    row.push(badge(human(value), value === "correct" ? "good" : "bad"));
+    rows.push(row);
+  }
+  find("#matches").textContent = `${rows.length} / ${run.score.total}`;
+  table(find("#results"), before ? ["Case ID", "Comparison", "Selected"] : ["Case ID", "Selected"], rows);
+}
+
+function chart() {
+  const plot = find("#plot");
+  if (!detail || !plot.clientWidth) return;
+  const width = plot.clientWidth;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("aria-label", "Correct cases as a percentage, oldest to newest");
+  function draw(tag, attrs, text) {
+    const node = document.createElementNS(svg.namespaceURI, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    if (text != null) node.textContent = text;
+    svg.append(node);
+    return node;
+  }
+  const right = width - 18;
+  for (const tick of [0, 25, 50, 75, 100]) {
+    const height = 154 - tick * 1.36;
+    draw("line", {x1: 42, x2: right, y1: height, y2: height, stroke: "#dbe6e3"});
+    draw("text", {x: 0, y: height + 4}, `${tick}%`);
+  }
+  const points = series.map((item, index) => [42 + (right - 42) * (series.length === 1 ? 0.5 : index / (series.length - 1)),
+    154 - 136 * item.correct / item.total]);
+  draw("polyline", {points: points.join(" "), stroke: "#007461", "stroke-width": 2.5, fill: "none"});
+  const stride = Math.max(1, Math.ceil(series.length / Math.max(1, Math.floor(width / 90))));
+  points.forEach(([cx, cy], index) => {
+    const item = series[index];
+    const current = item.id === selection.id;
+    const dot = draw("circle", {cx, cy, r: current ? 5 : 3.5, class: current ? "selected" : ""});
+    const title = document.createElementNS(svg.namespaceURI, "title");
+    title.textContent = `${time(item)} · ${percent(item)} · ${item.id.slice(0, 7)}`;
+    dot.append(title);
+    dot.onclick = () => select(item);
+    if (index % stride === 0) draw("text", {x: Math.min(cx, width - 24), y: 176, "text-anchor": "middle"}, `#${index + 1}`);
+  });
+  plot.replaceChildren(svg);
+}
+
+async function refresh() {
+  const ticket = ++requestId;
+  try {
+    const data = await read("/api/runs");
+    if (ticket !== requestId) return;
+    runs = data.runs;
+    pins = data.baselines;
+    find("main").hidden = !runs.length;
+    if (!runs.length) {
+      find("#export").hidden = true;
+      notice("No saved evaluations in this database.");
+      return;
+    }
+    const retained = runs.find(item => item.id === selection?.id);
+    select(retained || runs.at(-1), retained ? find("#before").value : undefined);
+  } catch (error) {
+    if (ticket === requestId) notice(error.message);
+  }
+}
+
+for (const button of document.querySelectorAll("#tabs button")) {
+  button.onclick = () => {
+    for (const tab of document.querySelectorAll("#tabs button")) {
+      tab.setAttribute("aria-pressed", String(tab === button));
+      document.getElementById(tab.dataset.panel).hidden = tab !== button;
+    }
+  };
+}
+find("#before").onchange = loadSelection;
+find("#refresh").onclick = refresh;
+find("#find").oninput = runList;
+find("#query").oninput = cases;
+find("#filter").onchange = cases;
+new ResizeObserver(chart).observe(find("#plot"));
+refresh();

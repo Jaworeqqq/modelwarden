@@ -43,6 +43,7 @@ jobs:
             version=$("$bin/python" -I -c 'from importlib.metadata import version; print(version("modelwarden"))')
             test "$("$bin/modelwarden" --version)" = "modelwarden $version"
             "$bin/modelwarden" doctor --json | "$bin/python" -I -m json.tool
+            "$bin/python" -I -c 'from importlib.resources import files; assert all((files("modelwarden") / "web" / name).read_bytes() for name in ("index.html", "style.css", "app.js"))'
             sample="$GITHUB_WORKSPACE/examples/policy-replay.json"
             "$bin/modelwarden" evaluate "$sample" --min-correct 2
             MODELWARDEN_INSTALLED_CLI="$bin/modelwarden" \

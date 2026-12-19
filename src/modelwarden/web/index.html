@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ModelWarden | Evaluation history</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <strong class="brand"><span class="mark" aria-hidden="true"></span>ModelWarden</strong>
+    <span class="mode">Local &middot; Read-only</span>
+    <button id="refresh">Refresh</button>
+    <details id="export" hidden><summary>Export</summary>
+      <div><a download>JSON</a><a download>CSV</a><a download>HTML</a></div>
+    </details>
+  </header>
+  <p id="notice" role="status">Loading evaluations...</p>
+  <main hidden>
+    <aside>
+      <h2>Runs <span id="count"></span></h2>
+      <input id="find" type="search" aria-label="Search runs" placeholder="Model, dataset or run ID">
+      <nav id="runs" aria-label="Saved evaluations"></nav>
+    </aside>
+    <article hidden>
+      <div class="top">
+        <div><div class="line"><h1></h1><span id="status"></span></div><p id="identity"></p></div>
+        <label>Compare with<select id="before"></select></label>
+      </div>
+      <dl id="metrics"></dl>
+      <section class="chart">
+        <div class="line"><h2>Accuracy over time</h2><span id="range"></span></div>
+        <div id="plot"></div>
+        <details><summary>Run values</summary><div id="values" class="scroll"></div></details>
+      </section>
+      <nav id="tabs" aria-label="Run details">
+        <button aria-pressed="true" data-panel="cases">Cases</button>
+        <button aria-pressed="false" data-panel="policy">Policy</button>
+        <button aria-pressed="false" data-panel="evidence">Evidence</button>
+      </nav>
+      <section id="cases">
+        <div class="tools">
+          <input id="query" type="search" placeholder="Search cases" aria-label="Search cases">
+          <select id="filter" aria-label="Case filter"></select>
+          <span id="matches" aria-live="polite"></span>
+        </div>
+        <div id="results" class="scroll"></div>
+      </section>
+      <section id="policy" hidden></section>
+      <section id="evidence" hidden></section>
+    </article>
+  </main>
+</body>
+</html>

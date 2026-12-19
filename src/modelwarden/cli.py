@@ -69,6 +69,9 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_parser("list")
     actions.add_parser("validate").add_argument("path", type=Path)
     actions.add_parser("export").add_argument("name", help="built-in name or JSON/JSONL path")
+    dashboard = sub.add_parser("dashboard", help="view saved scores on localhost (read-only)")
+    dashboard.add_argument("--db", type=Path, required=True, help="existing SQLite history file")
+    dashboard.add_argument("--port", type=int, default=8765, help="port (0 selects a free port)")
     runs = sub.add_parser("runs", help="manage saved evaluation scores (JSON output)")
     runs.add_argument("--db", type=Path, required=True, help="local SQLite history file")
     operations = runs.add_subparsers(dest="action", required=True)
@@ -459,6 +462,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if args.command == "dashboard":
+            from modelwarden.dashboard import serve
+
+            serve(args.db, args.port)
+            return EXIT_OK
         if args.command == "runs":
             return _runs(args)
         if args.command in ("dataset", "datasets"):

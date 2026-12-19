@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Added `dashboard --db` for read-only local history review, with interactive
+  score trends, compatible model comparisons, case filters, saved policy and
+  evidence views, and JSON, CSV and HTML downloads. All assets ship locally.
 - Added opt-in SQLite score history with `evaluate --save-db` and `runs` for
   named baselines, regression timelines, score export and preview-first pruning.
   Execution metadata can include whole-run input and output token counts.
