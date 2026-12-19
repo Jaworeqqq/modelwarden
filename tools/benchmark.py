@@ -1,4 +1,4 @@
-"""Benchmark in-memory JSON report rendering on fixed synthetic data."""
+"""Benchmark JSON rendering or ordered JSONL evaluation on synthetic data."""
 from __future__ import annotations
 
 import argparse
@@ -9,15 +9,18 @@ import tracemalloc
 from io import StringIO
 from pathlib import Path
 from statistics import median
+from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from modelwarden.core import stream
 from modelwarden.core.engine import ScanResult
 from modelwarden.core.findings import Finding, Location, Rule, Severity
 from modelwarden.reporters import json_report
 
 WORKLOAD = "synthetic-json-v1"
+STREAM = "synthetic-stream-v1"
 
 
 def measure(count: int, repeats: int) -> dict[str, int | float]:
@@ -33,6 +36,35 @@ def measure(count: int, repeats: int) -> dict[str, int | float]:
         with StringIO() as output:
             json_report.render(result, rules, output)
 
+    return _measure(render, repeats)
+
+
+def measure_stream(count: int, repeats: int) -> dict[str, int | float]:
+    with TemporaryDirectory() as folder:
+        cases = Path(folder) / "cases.jsonl"
+        answers = Path(folder) / "answers.jsonl"
+        with cases.open("w", encoding="utf-8") as output:
+            print('{"dataset":"benchmark-v1"}', file=output)
+            for index in range(count):
+                print(json.dumps({"id": f"public-{index:020d}", "access": "public",
+                                  "record": "Item A is red.", "expected": "red"}), file=output)
+        with cases.open("rb") as source:
+            name, digest, _ = stream._inspect(source)
+        with answers.open("w", encoding="utf-8") as output:
+            print(json.dumps({"schema_version": 2, "dataset": name, "dataset_sha256": digest,
+                              "model": "synthetic", "source": "mock"}), file=output)
+            response = {"finish_reason": "stop", "text": '{"label":"red"}'}
+            for index in range(count):
+                print(json.dumps({"id": f"public-{index:020d}", "response": response}), file=output)
+
+        def score() -> None:
+            if stream.evaluate(cases, answers)["counts"] != {"correct": count}:
+                raise ValueError("unexpected benchmark score")
+
+        return _measure(score, repeats)
+
+
+def _measure(render, repeats: int) -> dict[str, int | float]:
     render()
     samples = []
     for _ in range(repeats):
@@ -49,9 +81,11 @@ def measure(count: int, repeats: int) -> dict[str, int | float]:
     return {"median_ms": median(samples) / 1_000_000, "peak_bytes": peak}
 
 
-def load_baseline(path: Path, count: int, repeats: int) -> dict[str, float]:
+def load_baseline(
+    path: Path, count: int, repeats: int, workload: str = WORKLOAD,
+) -> dict[str, float]:
     data = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(data, dict) or data.get("workload") != WORKLOAD:
+    if not isinstance(data, dict) or data.get("workload") != workload:
         raise ValueError("baseline must match workload and count")
     if type(data.get("count")) is not int or data["count"] != count:
         raise ValueError("baseline must match workload and count")
@@ -66,8 +100,9 @@ def load_baseline(path: Path, count: int, repeats: int) -> dict[str, float]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--count", type=int, default=1000, help="findings (default: 1000)")
-    parser.add_argument("--repeats", type=int, default=5, help="timed renders (default: 5)")
+    parser.add_argument("--stream", action="store_true", help="measure offline JSONL scoring")
+    parser.add_argument("--count", type=int, default=1000, help="items (default: 1000)")
+    parser.add_argument("--repeats", type=int, default=5, help="timed runs (default: 5)")
     parser.add_argument("--json", action="store_true", help="print baseline-compatible JSON")
     parser.add_argument("--baseline", type=Path, help="compare with a previous JSON result")
     parser.add_argument("--time-pct", type=float, help="allowed time increase (default: 10%%)")
@@ -80,12 +115,16 @@ def main(argv: list[str] | None = None) -> int:
         if limit is not None and (not math.isfinite(limit) or limit < 0 or not args.baseline):
             parser.error("thresholds require --baseline and finite non-negative percentages")
 
+    workload = STREAM if args.stream else WORKLOAD
+    baseline = None
     try:
-        baseline = load_baseline(args.baseline, args.count, args.repeats) if args.baseline else None
+        if args.baseline:
+            baseline = load_baseline(args.baseline, args.count, args.repeats, workload)
     except (OSError, ValueError, OverflowError) as exc:
         parser.error(f"baseline: {exc}")
 
-    metrics = measure(args.count, args.repeats)
+    benchmark = measure_stream if args.stream else measure
+    metrics = benchmark(args.count, args.repeats)
     regressions = []
     if baseline:
         for name, value in metrics.items():
@@ -95,11 +134,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.json:
         print(json.dumps({
-            "workload": WORKLOAD, "count": args.count, "repeats": args.repeats,
+            "workload": workload, "count": args.count, "repeats": args.repeats,
             **metrics, "regressions": regressions,
         }))
     else:
-        print(f"{WORKLOAD}: {args.count} findings, {args.repeats} repeats, "
+        unit = "cases" if args.stream else "findings"
+        print(f"{workload}: {args.count} {unit}, {args.repeats} repeats, "
               f"median {metrics['median_ms']:.3f} ms, peak {metrics['peak_bytes']} bytes")
         if regressions:
             print("Regression: " + ", ".join(regressions))

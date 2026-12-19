@@ -68,6 +68,12 @@ def _case(row: object, number: int) -> Case:
     return case
 
 
+def dataset_name(name: object) -> str:
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]*-v[1-9][0-9]*", name):
+        raise ValueError("expected a versioned dataset name such as example-v1")
+    return name
+
+
 def load_dataset(path: Path) -> Dataset:
     raw = path.read_text(encoding="utf-8-sig")
     if path.suffix.lower() == ".jsonl":
@@ -80,9 +86,7 @@ def load_dataset(path: Path) -> Dataset:
         data = json.loads(raw, object_pairs_hook=_unique)
     if not isinstance(data, dict) or data.keys() != {"dataset", "cases"}:
         raise ValueError("expected dataset and cases")
-    name = data["dataset"]
-    if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]*-v[1-9][0-9]*", name):
-        raise ValueError("expected a versioned dataset name such as example-v1")
+    name = dataset_name(data["dataset"])
     if not isinstance(data["cases"], list) or not data["cases"]:
         raise ValueError("expected a nonempty case list")
     cases = tuple(_case(row, number) for number, row in enumerate(data["cases"], 1))

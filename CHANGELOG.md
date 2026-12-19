@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- Added `stream` for bounded-memory ordered JSONL evaluation, resumable SQLite
+  checkpoints and atomic JSON summaries. Added a synthetic streaming benchmark.
 - Added `modelwarden.sdk.evaluate`, versioned gate JSON and JUnit XML for
   offline evaluations. The CI mock job retains both reports on gate failure.
   Existing score JSON and evaluation exit codes are unchanged.

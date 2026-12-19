@@ -13,6 +13,7 @@ no runtime dependencies in the core install.
 
 | Task | Command | What to review |
 |---|---|---|
+| Score [large ordered datasets](#streaming-evaluation) | `modelwarden stream replay.jsonl --dataset cases.jsonl` | Aggregate results without loading all cases or retaining responses |
 | Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
 | Check a shared [evidence bundle](#evidence-bundles) | `modelwarden verify evidence.zip` | Manifest checksums and the archive digest |
@@ -323,6 +324,41 @@ dataset and declared settings. Duration may differ. `stable_correct` and
 and `unmeasured` includes any case with a missing, truncated or invalid answer.
 Zero counts are omitted. `distinct_replays` counts byte-distinct files, not
 independent model calls. This summary neither compares raw text nor gates CI.
+
+#### Streaming evaluation
+
+Use `stream` for aggregate scoring of two local, seekable UTF-8 JSONL files.
+Run this example from the checkout, then repeat it to reuse the checkpoint:
+
+```bash
+modelwarden stream examples/colors-replay.jsonl --dataset examples/colors.jsonl --checkpoint progress.db -o summary.json
+```
+
+- Sort [cases](examples/colors.jsonl) by unique ID in ascending string order.
+  The first line names the dataset. Each later row uses the normal case format.
+- The [stream replay](examples/colors-replay.jsonl) starts with `schema_version`
+  2, `dataset`, `dataset_sha256`, `model` and `source`. Use the same canonical
+  dataset digest as `evaluate`. Each following row contains `id` and `response`
+  in matching order. Use `null` for an incomplete answer. Missing, extra or
+  misordered rows are errors. Each line, including its terminator, is limited
+  to 1 MiB. Blank lines are ignored.
+- The summary includes totals, outcome counts, public and restricted breakdowns
+  when present, and fingerprints. Exit codes: 0 all correct, 1 other outcomes,
+  2 invalid input or I/O error, 130 for Ctrl+C during scoring. Use `evaluate`
+  instead for individual outcomes, profiles, history and evidence bundles.
+
+The optional local SQLite checkpoint stores counts, input fingerprints and a
+replay offset every 1,000 cases and at completion. Use one writer and keep both
+inputs unchanged while running. A restart revalidates the dataset and hashes
+the entire replay before skipping committed answers. A changed dataset digest
+or different replay bytes require a new checkpoint. Only reuse checkpoints you
+trust. `-o` replaces a previous summary atomically after scoring; without it,
+JSON goes to stdout. Keep generated files outside version control.
+
+Benchmark from the checkout with `python tools/benchmark.py --stream --count 10000 --repeats 3 --json`.
+This measures full mock evaluation including validation, excluding generation
+and persistent checkpoints. `peak_bytes` measures Python allocations with
+`tracemalloc`, not process RSS. Compare baselines only within the same workload.
 
 #### CI profiles
 

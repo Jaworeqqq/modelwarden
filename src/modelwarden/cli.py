@@ -69,6 +69,11 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_parser("list")
     actions.add_parser("validate").add_argument("path", type=Path)
     actions.add_parser("export").add_argument("name", help="built-in name or JSON/JSONL path")
+    stream = sub.add_parser("stream", help="summarise ordered JSONL cases and responses offline")
+    stream.add_argument("replay", type=Path)
+    stream.add_argument("--dataset", required=True, type=Path)
+    stream.add_argument("--checkpoint", type=Path, help="resume using a local SQLite file")
+    stream.add_argument("-o", "--output", type=Path, help="atomically replace a JSON summary")
     dashboard = sub.add_parser("dashboard", help="view saved scores on localhost (read-only)")
     dashboard.add_argument("--db", type=Path, required=True, help="existing SQLite history file")
     dashboard.add_argument("--port", type=int, default=8765, help="port (0 selects a free port)")
@@ -480,6 +485,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if args.command == "stream":
+            from modelwarden.core.stream import evaluate, write_summary
+
+            if args.output:
+                for path in (args.dataset, args.replay, args.checkpoint):
+                    if path and (path.resolve() == args.output.resolve() or (
+                        path.exists() and args.output.exists() and args.output.samefile(path)
+                    )):
+                        raise ValueError("output must not overwrite inputs or checkpoint")
+            try:
+                summary = evaluate(args.dataset, args.replay, args.checkpoint)
+                if args.output:
+                    write_summary(args.output, summary)
+                else:
+                    print(json.dumps(summary, indent=2))
+            except KeyboardInterrupt:
+                print("Stream interrupted", file=sys.stderr)
+                return 130
+            passed = summary["counts"].get("correct", 0) == summary["total"]
+            return EXIT_OK if passed else EXIT_FINDINGS
         if args.command == "verify":
             from modelwarden.reporters.evidence import verify
 
