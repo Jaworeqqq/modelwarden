@@ -511,8 +511,11 @@ raise SystemExit(0 if result.passed else 1)
 `evaluate` accepts replay **text**, not a filename. Reading bytes before decoding
 preserves line endings for the replay digest. `dataset` accepts a built-in name
 or local path and defaults to `label-policy-v1`. Set `min_correct` (default: all)
-or pass TOML **text** as `profile`, never both. Invalid inputs raise `ValueError`;
-file access can raise `OSError`. A failed threshold returns an `Evaluation` with
+or pass TOML **text** as `profile`, never both. The CLI and SDK accept UTF-8
+profiles with or without a single leading byte-order mark (BOM). In Python,
+use `Path("examples/mock-ci.toml").read_text(encoding="utf-8")`, not raw bytes.
+Invalid inputs raise `ValueError`; file access can raise `OSError`.
+A failed threshold returns an `Evaluation` with
 `passed=False`. Its `score` retains the existing v1 or v2 score format.
 
 For one report, use either CLI command:

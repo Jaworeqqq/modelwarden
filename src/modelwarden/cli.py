@@ -464,7 +464,7 @@ def _review(args: argparse.Namespace) -> int:
     if dataset not in BUILTINS:
         inputs.append(Path(dataset))
     document = review(args.before.read_bytes().decode(), args.after.read_bytes().decode(),
-                      profile=args.profile.read_text(encoding="utf-8-sig"), dataset=dataset)
+                      profile=args.profile.read_text(encoding="utf-8"), dataset=dataset)
     return _write_review(document, args.output, inputs)
 
 
@@ -499,7 +499,7 @@ def _evaluation(args: argparse.Namespace) -> int:
         from modelwarden.sdk import _evaluate
 
         decision = _evaluate(args.replays[0].read_bytes().decode("utf-8"), dataset, minimum,
-                             profile.read_text(encoding="utf-8-sig") if profile else None)
+                             profile.read_text(encoding="utf-8") if profile else None)
         reports = [decision.score]
     else:
         reports = [evaluate(path.read_bytes().decode("utf-8"), dataset=dataset)
@@ -513,7 +513,7 @@ def _evaluation(args: argparse.Namespace) -> int:
     failed = decision is not None and not decision.passed
     if profile:
         if decision is None:
-            candidate["gate"] = profile_gate(profile.read_text(encoding="utf-8-sig"), candidate)
+            candidate["gate"] = profile_gate(profile.read_text(encoding="utf-8"), candidate)
         failures = candidate["gate"]["failures"]
         failed = bool(failures)
         if failed:

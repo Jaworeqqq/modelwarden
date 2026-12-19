@@ -1,11 +1,13 @@
 """Opcode-level analysis: what a pickle imports, independent of the import policy."""
 import io
 import pickle
+import warnings
 from collections import OrderedDict
 
 import builders as b
 import pytest
 
+from modelwarden.core import detect
 from modelwarden.core.findings import Severity
 from modelwarden.scanners.supply_chain.pickle import analyse, findings_for
 
@@ -13,6 +15,30 @@ from modelwarden.scanners.supply_chain.pickle import analyse, findings_for
 def run(data: bytes):
     report = analyse(io.BytesIO(data), end=len(data))
     return report, {(ref.module, ref.name) for ref in report.imports}
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+def test_format_probe_preserves_warning_policy():
+    data = b"S'folder\\query'\n."
+    assert detect.inspect_stream(io.BytesIO(data), len(data)).formats == [detect.Format.PICKLE]
+    with pytest.raises(DeprecationWarning, match="invalid escape sequence"):
+        warnings.warn_explicit(
+            r"invalid escape sequence '\q'", DeprecationWarning, "pickletools.py", 1,
+            module="pickletools",
+        )
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize(("message", "module"), [
+    ("other warning", "pickletools"), (r"invalid escape sequence '\q'", "another_module"),
+])
+def test_format_probe_propagates_other_warnings(monkeypatch, message, module):
+    def unrelated(stream):
+        warnings.warn_explicit(message, DeprecationWarning, f"{module}.py", 1, module=module)
+
+    monkeypatch.setattr(detect.pickletools, "genops", unrelated)
+    with pytest.raises(DeprecationWarning):
+        detect.inspect_stream(io.BytesIO(b"text"), 4)
 
 
 @pytest.mark.parametrize(

@@ -29,6 +29,7 @@ def test_cli_json():
     assert data["regressions"] == []
 
 
+@pytest.mark.filterwarnings("error::DeprecationWarning")
 def test_benign_fixture_counts(monkeypatch, capsys):
     assert benchmark.main(["--benign", "--json"]) == 0
     document = json.loads(capsys.readouterr().out)

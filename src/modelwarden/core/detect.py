@@ -28,6 +28,7 @@ import enum
 import io
 import pickletools
 import struct
+import warnings
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -292,12 +293,17 @@ def _parses_as_pickle(fh: BinaryIO, size: int) -> bool | None:
     data = fh.read(HEADERLESS_PROBE_LIMIT)
     opcodes = 0
     with_argument = 0
-    try:
-        for opcode, arg, _pos in pickletools.genops(io.BytesIO(data)):
-            opcodes += 1
-            with_argument += arg is not None
-            if opcode.name == "STOP":
-                return opcodes >= 2 and with_argument >= 1
-    except ValueError:
-        return None if size > len(data) and opcodes >= 2 else False
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="invalid escape sequence ", category=DeprecationWarning,
+            module=r"^pickletools$",
+        )
+        try:
+            for opcode, arg, _pos in pickletools.genops(io.BytesIO(data)):
+                opcodes += 1
+                with_argument += arg is not None
+                if opcode.name == "STOP":
+                    return opcodes >= 2 and with_argument >= 1
+        except ValueError:
+            pass
     return None if size > len(data) and opcodes >= 2 else False

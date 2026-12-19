@@ -5,6 +5,12 @@ cadence.
 
 ## Unreleased
 
+- Unified TOML profile handling in the SDK and CLI. A single leading UTF-8
+  BOM is accepted; repeated marks are rejected, including by `review`.
+  Installed package checks now exercise SDK exports and keyword calls.
+- Limited filtering of the `pickletools` invalid-escape deprecation to the
+  speculative headerless format check. Benign fixture tests now treat
+  deprecations as errors.
 - Added a Windows and Ubuntu history v1 compatibility check against a pinned
   earlier CLI. It compares score and gate JSON, verifies baseline and export
   preservation across rollback, and checks refusal of unknown store versions.

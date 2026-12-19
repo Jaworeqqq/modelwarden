@@ -211,7 +211,9 @@ def observed(report: dict, key: str) -> int:
 
 def profile_gate(raw: str, report: dict) -> dict:
     """Apply an explicit TOML profile to the candidate replay."""
-    profile = tomllib.loads(raw)
+    if not isinstance(raw, str):
+        raise ValueError("expected TOML profile text")
+    profile = tomllib.loads(raw.removeprefix("\ufeff"))
     total = report["total"]
     restricted = sum(key.startswith("restricted-") for key in report["outcomes"])
     limits = {"min_correct": total, "max_incomplete": total, "max_unexpected_answer": restricted}

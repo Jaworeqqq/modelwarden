@@ -51,7 +51,7 @@ def review(
         raise ValueError("expected TOML profile text")
     selected = datasets.resolve(str(dataset))
     previous = evaluation.evaluate(before, dataset=selected)
-    candidate = _evaluate(after, selected, None, profile.removeprefix("\ufeff"))
+    candidate = _evaluate(after, selected, None, profile)
     current = candidate.score
     changes = policy.label_changes(
         previous, current, evaluation.compare(previous, current, dataset=selected),

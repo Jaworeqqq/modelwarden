@@ -35,8 +35,14 @@ def check_evaluation(work: Path) -> None:
     args = ("evaluate", sample, "--min-correct", "2")
     assert json.loads(cli(*args, "-f", "gate")) == result.gate
     assert cli(*args, "-f", "junit").decode().splitlines() == result.junit().splitlines()
+    profile = work / "profile.toml"
+    profile.write_text(text(EXAMPLES / "mock-ci.toml"), encoding="utf-8-sig", newline="")
+    gated = sdk.evaluate(replay=text(sample), profile=text(profile))
+    assert not gated.passed and "max_incomplete" in gated.gate["failures"]
+    assert json.loads(cli("evaluate", sample, "--profile", profile, "-f", "gate",
+                          expected=1)) == gated.gate
     summary = json.loads(cli("datasets", "breakdown", sample))
-    assert summary == sdk.breakdown(text(sample)) and summary["families"] == 10
+    assert summary == sdk.breakdown(replay=text(sample)) and summary["families"] == 10
 
     database = work / "history.db"
     cli(*args, "--save-db", database)
@@ -86,8 +92,8 @@ def check_reviews() -> None:
         document = json.loads(cli("review", before, after, "--dataset", dataset,
                                   "--profile", profile, expected=code))
         assert document["status"] == status, document
-        assert document == sdk.review(text(before), text(after), dataset=dataset,
-                                      profile=text(profile))
+        assert document == sdk.review(before=text(before), after=text(after), dataset=dataset,
+                          profile=text(profile))
 
     for name, status, reasons in (
         ("rag-visibility", "FAIL", ["incorrect_allow", "insufficient_evidence"]),
@@ -99,12 +105,13 @@ def check_reviews() -> None:
         cli("packs", "validate", pack, before, after)
         document = json.loads(cli("packs", "review", pack, before, after, expected=1))
         assert (document["status"], document["reasons"]) == (status, reasons), document
-        assert document == sdk.review_pack(text(before), text(after), pack=text(pack))
+        assert document == sdk.review_pack(before=text(before), after=text(after), pack=text(pack))
 
 
 def main() -> None:
     if not sys.flags.isolated or not __debug__:
         raise SystemExit("Run with python -I and assertions enabled")
+    assert {"Evaluation", "evaluate", "breakdown", "review", "review_pack"} <= set(sdk.__all__)
     package_version = version("modelwarden")
     assert cli("--version").decode().strip() == f"modelwarden {package_version}"
     cli("--help")

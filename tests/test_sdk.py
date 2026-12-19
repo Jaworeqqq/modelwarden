@@ -46,6 +46,41 @@ def test_profile_gate(capsys):
     assert failed == result.gate["failures"]
 
 
+def test_profile_encoding_parity(tmp_path, capsys):
+    raw = REPLAY.read_bytes().decode()
+    profile = (EXAMPLES / "mock-ci.toml").read_text(encoding="utf-8")
+    expected = sdk.evaluate(replay=raw, profile=profile)
+    review = sdk.review(before=raw, after=raw, profile=profile)
+    marked = "\ufeff" + profile
+    assert sdk.evaluate(replay=raw, profile=marked) == expected
+    assert sdk.review(before=raw, after=raw, profile=marked) == review
+    path = tmp_path / "profile.toml"
+    path.write_bytes(marked.encode())
+    for args, document in (
+        (["evaluate", str(REPLAY), "-f", "gate"], expected.gate),
+        (["review", str(REPLAY), str(REPLAY)], review),
+    ):
+        assert main([*args, "--profile", str(path)]) == 1
+        assert json.loads(capsys.readouterr().out) == document
+
+
+def test_invalid_profile_text(tmp_path, capsys):
+    raw = REPLAY.read_bytes().decode()
+    profile = (EXAMPLES / "mock-ci.toml").read_text(encoding="utf-8")
+    doubled = "\ufeff\ufeff" + profile
+    for invalid in (profile.encode(), doubled):
+        with pytest.raises(ValueError):
+            sdk.evaluate(raw, profile=invalid)
+        with pytest.raises(ValueError):
+            sdk.review(raw, raw, profile=invalid)
+    path = tmp_path / "profile.toml"
+    path.write_bytes(doubled.encode())
+    for args in (["evaluate", str(REPLAY)], ["review", str(REPLAY), str(REPLAY)],
+                 ["compare", str(REPLAY), str(REPLAY)]):
+        assert main([*args, "--profile", str(path)]) == 2
+        assert not capsys.readouterr().out
+
+
 def test_custom_dataset(capsys):
     dataset = EXAMPLES / "colors.jsonl"
     replay = EXAMPLES / "colors-replay.json"
