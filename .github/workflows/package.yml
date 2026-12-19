@@ -45,7 +45,11 @@ jobs:
             "$bin/modelwarden" doctor --json | "$bin/python" -I -m json.tool
             "$bin/python" -I -c 'from importlib.resources import files; assert all((files("modelwarden") / "web" / name).read_bytes() for name in ("index.html", "style.css", "app.js"))'
             sample="$GITHUB_WORKSPACE/examples/policy-replay.json"
-            "$bin/modelwarden" evaluate "$sample" --min-correct 2
+            db="$env_dir/history.db"
+            "$bin/modelwarden" evaluate "$sample" --min-correct 2 --save-db "$db"
+            run_id=$("$bin/modelwarden" runs --db "$db" list | "$bin/python" -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])')
+            "$bin/modelwarden" runs --db "$db" bundle "$run_id" -o "$env_dir/evidence.zip"
+            "$bin/modelwarden" verify "$env_dir/evidence.zip"
             MODELWARDEN_INSTALLED_CLI="$bin/modelwarden" \
               python -m pytest -q "$GITHUB_WORKSPACE/tests/test_evaluation_schema.py"
             "$bin/modelwarden" report "$sample" -o report.html

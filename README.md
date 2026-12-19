@@ -14,6 +14,7 @@ no runtime dependencies in the core install.
 | Task | Command | What to review |
 |---|---|---|
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
+| Check a shared [evidence bundle](#evidence-bundles) | `modelwarden verify evidence.zip` | Manifest checksums and the archive digest |
 | Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
 | Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
 | Review an MCP client | `modelwarden scan .mcp.json` | Launch commands, unpinned versions and stored credentials |
@@ -222,6 +223,34 @@ The SQLite file contains scores, case IDs, hashes, gate settings and declared
 metadata, not raw answers or dataset records. Keep it private. The example
 filename is ignored by Git; choose a location outside the repository for other
 filenames. The store is local and editable, not a tamper-proof audit log.
+
+#### Evidence bundles
+
+Export a [saved run](#saved-runs) by ID or `@baseline` to a new file:
+
+```bash
+modelwarden runs --db modelwarden-history.db bundle RUN_ID -o evidence.zip
+modelwarden verify evidence.zip
+modelwarden verify evidence.zip --sha256 TRUSTED_DIGEST
+```
+
+Keep the export receipt's `sha256` separately. Replace `TRUSTED_DIGEST` with
+that value from a trusted channel to check the entire ZIP. Without it, `verify`
+checks only the bundle layout and internal checksums. Anyone able to replace
+the archive could also replace its manifest. Verification requires no database,
+extracts nothing and exits 2 on error. Success does not imply a passing score.
+
+Version 1 stores `run.json` (saved score and metadata), `report.html` (offline
+score report), `controls.json` (coverage) and `manifest.json` (SHA-256 for each
+payload). Re-exporting the same saved run with the same tool version produces
+identical bytes. Existing files are never overwritten. The limit is 32 MiB.
+Review metadata before sharing and open HTML only from a trusted source.
+
+Coverage counts non-incomplete outcomes, including invalid answers. For matching
+built-in fingerprints and case IDs, the [control matrix](docs/control-matrix.md)
+maps restricted cases to LLM02, all cases to LLM05 and public cases to LLM09.
+Custom datasets such as the colors example get totals without control mappings.
+These counts describe available outputs, not compliance or deployment assurance.
 
 #### Local dashboard
 

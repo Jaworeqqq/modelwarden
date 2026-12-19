@@ -72,12 +72,18 @@ def build_parser() -> argparse.ArgumentParser:
     dashboard = sub.add_parser("dashboard", help="view saved scores on localhost (read-only)")
     dashboard.add_argument("--db", type=Path, required=True, help="existing SQLite history file")
     dashboard.add_argument("--port", type=int, default=8765, help="port (0 selects a free port)")
+    verify = sub.add_parser("verify", help="check an offline evidence bundle")
+    verify.add_argument("archive", type=Path)
+    verify.add_argument("--sha256", help="trusted SHA-256 of the entire archive")
     runs = sub.add_parser("runs", help="manage saved evaluation scores (JSON output)")
     runs.add_argument("--db", type=Path, required=True, help="local SQLite history file")
     operations = runs.add_subparsers(dest="action", required=True)
     for action in ("list", "trends"):
         operations.add_parser(action).add_argument("--model")
     operations.add_parser("baselines")
+    bundle = operations.add_parser("bundle", help="create a new evidence ZIP")
+    bundle.add_argument("run", help="run ID or @baseline")
+    bundle.add_argument("-o", "--output", type=Path, required=True)
     for action in ("show", "export"):
         operations.add_parser(action).add_argument("run", help="run ID or @baseline")
     promote = operations.add_parser("promote")
@@ -352,6 +358,10 @@ def _runs(args: argparse.Namespace) -> int:
             result = history.timeline(db, args.model, trends=action == "trends")
         elif action == "baselines":
             result = dict(db.execute("SELECT name, run_id FROM baselines ORDER BY name"))
+        elif action == "bundle":
+            from modelwarden.reporters.evidence import create
+
+            result = create(history.get(db, args.run), args.output)
         elif action == "promote":
             result = history.promote(db, args.name, args.run)
         elif action == "unpin":
@@ -462,6 +472,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if args.command == "verify":
+            from modelwarden.reporters.evidence import verify
+
+            print(json.dumps(verify(args.archive, args.sha256), indent=2))
+            return EXIT_OK
         if args.command == "dashboard":
             from modelwarden.dashboard import serve
 

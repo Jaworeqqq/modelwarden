@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Added reproducible `runs bundle` archives with a saved evaluation, offline
+  HTML, scoped control coverage and a SHA-256 manifest. `verify` checks them
+  offline with an optional externally trusted archive digest.
 - Added `dashboard --db` for read-only local history review, with interactive
   score trends, compatible model comparisons, case filters, saved policy and
   evidence views, and JSON, CSV and HTML downloads. All assets ship locally.
