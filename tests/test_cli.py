@@ -6,6 +6,7 @@ from pathlib import Path
 import builders as b
 import pytest
 
+from modelwarden import __version__
 from modelwarden.cli import main
 from modelwarden.core.findings import Finding, Location, Rule, Severity
 from modelwarden.core.registry import Registry
@@ -41,10 +42,56 @@ def test_bad_threshold_is_a_usage_error(evil):
 def test_json_report(evil, capsys):
     main(["scan", str(evil), "--format", "json"])
     document = json.loads(capsys.readouterr().out)
+    assert document["schema_version"] == 1
+    assert document["tool"] == {"name": "modelwarden", "version": __version__}
     [finding] = document["findings"]
     assert finding["rule_id"] == "MW-SC-001"
     assert finding["evidence"] == "os:system"
     assert document["summary"]["by_severity"] == {"critical": 1}
+
+
+def test_json_schema(clean, evil, capsys):
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads(DOCS.with_name("report-v1.schema.json").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator.check_schema(schema)
+    validator = jsonschema.Draft202012Validator(schema)
+
+    assert main(["scan", str(clean), "--format", "json"]) == 0
+    validator.validate(json.loads(capsys.readouterr().out))
+    assert main(["scan", str(evil), "--format", "json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    validator.validate(report)
+
+    [finding] = report["findings"]
+    summary = report["summary"]
+    validator.validate({**report, "extra": True, "findings": [{**finding, "extra": True}]})
+    for invalid in (
+        {key: value for key, value in report.items() if key != "schema_version"},
+        {**report, "schema_version": 2},
+        {**report, "summary": {**summary, "scanned": -1}},
+        {**report, "summary": {**summary, "by_severity": {"unknown": 1}}},
+        {**report, "summary": {**summary, "by_severity": {"high": -1}}},
+        {**report, "findings": [{**finding, "severity": "unknown"}]},
+        {**report, "findings": [{**finding, "offset": -1}]},
+        {**report, "findings": [{}]},
+    ):
+        with pytest.raises(jsonschema.ValidationError):
+            validator.validate(invalid)
+
+
+def test_empty_reports(clean, capsys):
+    assert main(["scan", str(clean), "--format", "json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["schema_version"] == 1
+    assert document["summary"] == {"scanned": 1, "skipped": 0, "by_severity": {}}
+    assert document["findings"] == []
+
+    assert main(["scan", str(clean), "--format", "sarif"]) == 0
+    sarif = json.loads(capsys.readouterr().out)
+    [run] = sarif["runs"]
+    assert sarif["version"] == "2.1.0"
+    assert run["tool"]["driver"]["version"] == __version__
+    assert run["results"] == []
 
 
 def test_sarif_report(evil, tmp_path):

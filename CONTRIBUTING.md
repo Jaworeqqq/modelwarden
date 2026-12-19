@@ -19,6 +19,22 @@ features such as FIFOs or missing Windows symlink privileges. Use `pytest -q -rs
 to see the reasons. Before publication, a fresh environment installs the wheel
 offline and checks dependencies, module help and the CLI version against the tag.
 
+## JSON reports
+
+The [Draft 2020-12 schema](docs/report-v1.schema.json) describes `--format json`
+reports with `schema_version: 1`. Consumers should ignore additional fields.
+Breaking changes require a new schema version.
+
+The bare gate skips schema validation when `jsonschema` is absent. A separate
+CI job requires the validator and checks clean, populated and invalid reports.
+To reproduce it in a separate environment:
+
+```bash
+python -m pip install pytest "jsonschema>=4.18"
+python -c "from jsonschema import Draft202012Validator"
+python -m pytest -q tests/test_cli.py::test_json_schema
+```
+
 ## Rules that are not negotiable
 
 **No dependency outside the standard library in the core.** This is the loudest

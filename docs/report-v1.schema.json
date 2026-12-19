@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "modelwarden JSON report v1",
+  "type": "object",
+  "required": ["schema_version", "tool", "summary", "findings"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"const": "modelwarden"},
+        "version": {"type": "string"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["scanned", "skipped", "by_severity"],
+      "properties": {
+        "scanned": {"$ref": "#/$defs/count"},
+        "skipped": {"$ref": "#/$defs/count"},
+        "by_severity": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/severity"},
+          "additionalProperties": {"$ref": "#/$defs/count"}
+        }
+      }
+    },
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "severity": {"enum": ["info", "low", "medium", "high", "critical"]},
+    "finding": {
+      "type": "object",
+      "required": [
+        "rule_id", "title", "severity", "message", "path",
+        "member", "offset", "evidence", "atlas", "owasp"
+      ],
+      "properties": {
+        "rule_id": {"type": "string"},
+        "title": {"type": "string"},
+        "severity": {"$ref": "#/$defs/severity"},
+        "message": {"type": "string"},
+        "path": {"type": "string"},
+        "member": {"type": ["string", "null"]},
+        "offset": {"type": ["integer", "null"], "minimum": 0},
+        "evidence": {"type": "string"},
+        "atlas": {"type": "array", "items": {"type": "string"}},
+        "owasp": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

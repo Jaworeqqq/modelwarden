@@ -50,3 +50,14 @@ jobs:
       # --import-mode=importlib, so this is the same run as in the monorepo.
       - name: pytest
         run: pytest -q
+
+  json-schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pytest "jsonschema>=4.18"
+      - run: python -c "from jsonschema import Draft202012Validator"
+      - run: python -m pytest -q tests/test_cli.py::test_json_schema

@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- JSON reports now include `schema_version: 1`. A separate CI job checks CLI
+  output against the [Draft 2020-12 schema](docs/report-v1.schema.json), which
+  allows additional fields.
 - Fixed Windows test collection, UTF-8 reads and path comparisons in the import
   policy and baseline tests. Symlink and FIFO checks now run independently.
 - Extended CI and release checks to Ubuntu and Windows on Python 3.12 through
