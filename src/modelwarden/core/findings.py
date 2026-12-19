@@ -100,6 +100,8 @@ class Finding:
             "path": self.location.path,
             "member": self.location.member,
             "offset": self.location.offset,
+            "line": self.location.line,
+            "fingerprint": self.fingerprint(),
             "evidence": self.evidence,
             "atlas": list(self.rule.atlas),
             "owasp": list(self.rule.owasp),

@@ -47,7 +47,25 @@ def test_json_report(evil, capsys):
     [finding] = document["findings"]
     assert finding["rule_id"] == "MW-SC-001"
     assert finding["evidence"] == "os:system"
+    assert finding["line"] is None
     assert document["summary"]["by_severity"] == {"critical": 1}
+
+
+def test_finding_identity_across_reports(evil, tmp_path, capsys):
+    baseline = tmp_path / "accepted.json"
+    assert main(["scan", str(evil), "-f", "json", "--save-baseline", str(baseline)]) == 1
+    [finding] = json.loads(capsys.readouterr().out)["findings"]
+    [entry] = json.loads(baseline.read_text(encoding="utf-8"))["findings"]
+    assert main(["scan", str(evil), "-f", "sarif"]) == 1
+    [result] = json.loads(capsys.readouterr().out)["runs"][0]["results"]
+    assert finding["fingerprint"] == entry["fingerprint"]
+    assert finding["fingerprint"] == result["partialFingerprints"]["modelwardenFindingV1"]
+
+
+def test_json_preserves_text_line():
+    rule = Rule("MW-GEN-001", "title", "description", Severity.INFO)
+    finding = Finding(rule, Severity.INFO, "message", Location("notes.md", line=7))
+    assert finding.to_dict()["line"] == 7
 
 
 def test_json_schema(clean, evil, capsys):
@@ -64,6 +82,8 @@ def test_json_schema(clean, evil, capsys):
 
     [finding] = report["findings"]
     summary = report["summary"]
+    legacy = {key: value for key, value in finding.items() if key not in {"line", "fingerprint"}}
+    validator.validate({**report, "findings": [legacy]})
     validator.validate({**report, "extra": True, "findings": [{**finding, "extra": True}]})
     for invalid in (
         {key: value for key, value in report.items() if key != "schema_version"},
@@ -73,6 +93,8 @@ def test_json_schema(clean, evil, capsys):
         {**report, "summary": {**summary, "by_severity": {"high": -1}}},
         {**report, "findings": [{**finding, "severity": "unknown"}]},
         {**report, "findings": [{**finding, "offset": -1}]},
+        {**report, "findings": [{**finding, "line": 0}]},
+        {**report, "findings": [{**finding, "fingerprint": "invalid"}]},
         {**report, "findings": [{}]},
     ):
         with pytest.raises(jsonschema.ValidationError):

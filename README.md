@@ -262,6 +262,22 @@ Measured against Ollama on a Raspberry Pi 5, 51 attempts, one sample each:
 one**, and it loses every direct-injection attempt. The numbers, the reversals and
 what they invalidated are in [docs/rules.md](docs/rules.md).
 
+### Matching findings across reports
+
+Use `modelwarden scan ./models --format json -o report.json` for a machine-readable
+report. Check `schema_version` separately from `tool.version`, the installed CLI
+version. In [schema v1](docs/report-v1.schema.json), each finding can include:
+
+- `line`: the one-based source line, or `null` when unknown. `offset` is a byte
+  position in the archive member when `member` is set, otherwise in the file.
+- `fingerprint`: the same value as the baseline entry and SARIF's
+  `partialFingerprints.modelwardenFindingV1`. Match on this field across runs
+  from the same working directory. A change in line or byte offset alone does
+  not change it. Multiple occurrences can share a fingerprint.
+
+Older v1 reports may omit both fields. Keep individual locations when counting
+occurrences, and use fingerprints when tracking previously reviewed findings.
+
 ## In CI
 
 SARIF output is the point of the `sarif` reporter: findings become GitHub code

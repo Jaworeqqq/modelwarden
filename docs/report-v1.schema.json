@@ -45,6 +45,8 @@
         "path": {"type": "string"},
         "member": {"type": ["string", "null"]},
         "offset": {"type": ["integer", "null"], "minimum": 0},
+        "line": {"type": ["integer", "null"], "minimum": 1},
+        "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32},
         "evidence": {"type": "string"},
         "atlas": {"type": "array", "items": {"type": "string"}},
         "owasp": {"type": "array", "items": {"type": "string"}}
