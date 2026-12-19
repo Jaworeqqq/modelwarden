@@ -10,8 +10,14 @@ ruff check .
 ```
 
 No flags needed — `pyproject.toml` carries the test paths and the lint
-configuration. The CI workflow runs exactly these two commands and installs
+configuration. The bare CI gate runs exactly these two commands and installs
 nothing but `pytest` and `ruff`.
+
+CI and release tags run the gate on Ubuntu and Windows with Python 3.12, 3.13
+and 3.14. Python 3.12 remains the minimum. Filesystem tests skip unavailable
+features such as FIFOs or missing Windows symlink privileges. Use `pytest -q -rs`
+to see the reasons. Before publication, a fresh environment installs the wheel
+offline and checks dependencies, module help and the CLI version against the tag.
 
 ## Rules that are not negotiable
 

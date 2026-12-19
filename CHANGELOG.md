@@ -3,6 +3,13 @@
 Notable changes to modelwarden. Dates are the day the work landed, not a release
 cadence.
 
+## Unreleased
+
+- Fixed Windows test collection, UTF-8 reads and path comparisons in the import
+  policy and baseline tests. Symlink and FIFO checks now run independently.
+- Extended CI and release checks to Ubuntu and Windows on Python 3.12 through
+  3.14. Release builds now verify the installed wheel before upload.
+
 ## 0.5.0 — 2026-09-14
 
 ### Added

@@ -45,15 +45,26 @@ def test_recognised_format_without_a_scanner(tmp_path):
     assert finding.rule.id == "MW-GEN-002"
 
 
-def test_walk_skips_symlinks_and_fifos(tmp_path):
+def test_walk_skips_symlinks(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     target = b.write(outside / "evil.pkl", b.global_call("os", "system"))
     scanned = tmp_path / "scanned"
     scanned.mkdir()
-    (scanned / "link.pkl").symlink_to(target)
-    os.mkfifo(scanned / "pipe.pkl")  # opening it would block forever
+    try:
+        (scanned / "link.pkl").symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("Windows requires permission to create symlinks")
+        raise
     result = scan_paths([scanned])
+    assert (result.scanned, result.skipped, result.findings) == (0, 0, [])
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires FIFO support")
+def test_walk_skips_fifos(tmp_path):
+    os.mkfifo(tmp_path / "pipe.pkl")
+    result = scan_paths([tmp_path])
     assert (result.scanned, result.skipped, result.findings) == (0, 0, [])
 
 
@@ -145,7 +156,9 @@ def test_missing_path_is_an_error(tmp_path):
         scan_paths([tmp_path / "nope"])
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a file with mode 000")
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="mode 000 requires a non-root POSIX user"
+)
 def test_an_unreadable_file_is_reported_not_skipped(tmp_path):
     """MW-GEN-003, found by an audit to be named in no test.
 

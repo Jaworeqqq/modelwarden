@@ -24,7 +24,7 @@ def shipped_files():
 
 def test_package_never_imports_a_deserialiser():
     for path in (ROOT / "src").rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.level == 0:
@@ -38,7 +38,7 @@ def test_package_never_imports_a_deserialiser():
 def imported_modules():
     """Every absolute import in the package, as (file, dotted name)."""
     for path in (ROOT / "src").rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom) and node.level == 0:
@@ -71,10 +71,10 @@ def test_package_imports_nothing_but_the_standard_library():
     """
     allowed = set(sys.stdlib_module_names) | {"modelwarden"}
     foreign = {
-        (str(path.relative_to(ROOT)), name)
+        (path.relative_to(ROOT).as_posix(), name)
         for path, name in imported_modules()
         if name.split(".")[0] not in allowed
-        and name.split(".")[0] not in EXTRA_IMPORTS.get(str(path.relative_to(ROOT)), set())
+        and name.split(".")[0] not in EXTRA_IMPORTS.get(path.relative_to(ROOT).as_posix(), set())
     }
     assert not foreign, f"imports from outside the standard library: {sorted(foreign)}"
 
@@ -90,17 +90,17 @@ def test_the_backend_stays_in_the_one_module_allowed_to_have_it():
     """
     backend = "onnxruntime"
     strays = {
-        str(path.relative_to(ROOT))
+        path.relative_to(ROOT).as_posix()
         for path, name in imported_modules()
         if name.split(".")[0] == backend
-        and backend not in EXTRA_IMPORTS.get(str(path.relative_to(ROOT)), set())
+        and backend not in EXTRA_IMPORTS.get(path.relative_to(ROOT).as_posix(), set())
     }
     assert not strays, f"{backend} imported outside the authorised module: {sorted(strays)}"
 
     for path in (ROOT / "src").rglob("*.py"):
         if path.name == "embedding.py":
             continue
-        tree = ast.parse(path.read_text(), filename=str(path))
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in tree.body:  # module level only; a lazy import inside a function is fine
             names = []
             if isinstance(node, ast.Import):

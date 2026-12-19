@@ -50,7 +50,7 @@ def test_json_report(evil, capsys):
 def test_sarif_report(evil, tmp_path):
     out = tmp_path / "report.sarif"
     main(["scan", str(evil), "--format", "sarif", "--output", str(out)])
-    sarif = json.loads(out.read_text())
+    sarif = json.loads(out.read_text(encoding="utf-8"))
 
     assert sarif["version"] == "2.1.0"
     [run] = sarif["runs"]
@@ -69,7 +69,7 @@ def test_sarif_report(evil, tmp_path):
 def test_every_sarif_rule_carries_a_help_link(evil, tmp_path):
     out = tmp_path / "report.sarif"
     main(["scan", str(evil), "--format", "sarif", "--output", str(out)])
-    rules = json.loads(out.read_text())["runs"][0]["tool"]["driver"]["rules"]
+    rules = json.loads(out.read_text(encoding="utf-8"))["runs"][0]["tool"]["driver"]["rules"]
     assert rules and all(r["helpUri"].startswith("https://") for r in rules)
 
 
@@ -128,7 +128,7 @@ def test_a_baseline_says_so_even_when_it_suppresses_nothing(clean, tmp_path, cap
     assert "suppressed 0 finding" in capsys.readouterr().err
 
 
-def test_a_baseline_survives_the_file_moving(evil, tmp_path, capsys):
+def test_a_baseline_survives_an_offset_change(evil, tmp_path):
     """The reason identity ignores byte offsets: editing the top of a file must not
     resurrect every finding below it."""
     from modelwarden.core import baseline
@@ -139,7 +139,7 @@ def test_a_baseline_survives_the_file_moving(evil, tmp_path, capsys):
 
     shifted = Finding(
         Rule("MW-SC-001", "t", "d", Severity.CRITICAL), Severity.CRITICAL, "msg",
-        Location(str(evil), None, 999_999), "os:system")
+        Location(evil.as_posix(), None, 999_999), "os:system")
     kept, suppressed = baseline.apply([shifted], known)
     assert (kept, suppressed) == ([], 1)
 
@@ -172,7 +172,7 @@ def test_rules_command_lists_every_rule_once(capsys):
 
 
 def test_every_rule_is_documented():
-    documented = set(re.findall(r"MW-[A-Z]+-\d{3}", DOCS.read_text()))
+    documented = set(re.findall(r"MW-[A-Z]+-\d{3}", DOCS.read_text(encoding="utf-8")))
     assert {rule.id for rule in Registry.default().rules} <= documented
 
 
@@ -190,7 +190,8 @@ def test_every_cited_cve_attaches_to_a_rule_some_test_exercises():
     cited: dict[str, str] = {}
     for path in sources:
         rule = None
-        for token in re.finditer(r"MW-[A-Z]+-\d{3}|CVE-\d{4}-\d+", path.read_text()):
+        text = path.read_text(encoding="utf-8")
+        for token in re.finditer(r"MW-[A-Z]+-\d{3}|CVE-\d{4}-\d+", text):
             found = token.group()
             if found.startswith("MW-"):
                 rule = found
@@ -198,7 +199,7 @@ def test_every_cited_cve_attaches_to_a_rule_some_test_exercises():
                 cited[found] = rule
 
     assert cited, "no CVE citations found at all, which means this test stopped working"
-    suite = "\n".join(p.read_text() for p in (root / "tests").rglob("*.py"))
+    suite = "\n".join(p.read_text(encoding="utf-8") for p in (root / "tests").rglob("*.py"))
     unbacked = {cve: rule for cve, rule in cited.items() if rule not in suite}
     assert not unbacked, f"cited but never exercised: {unbacked}"
 
