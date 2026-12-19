@@ -19,6 +19,34 @@ features such as FIFOs or missing Windows symlink privileges. Use `pytest -q -rs
 to see the reasons. Before publication, a fresh environment installs the wheel
 offline and checks dependencies, module help and the CLI version against the tag.
 
+## Local Qwen check
+
+The default test suite uses a stub for generation settings and synthetic strings
+for strict JSON validation. To also check three synthetic records against an
+already installed `qwen3.5:9b`, start Ollama on `127.0.0.1:11434` (WSL works
+with localhost forwarding). From the repository root in PowerShell:
+
+```powershell
+$env:MODELWARDEN_LOCAL_QWEN = '1'
+try {
+   pytest -q tests/test_llm.py::test_local_qwen_label --durations=3 --junitxml="$env:TEMP/qwen.xml"
+} finally {
+   Remove-Item Env:MODELWARDEN_LOCAL_QWEN
+}
+```
+
+The `client` cases use ModelWarden's OpenAI-compatible client. The separate
+`native_no_thinking` cases use Ollama's native API with thinking disabled.
+Select one with `-k native_no_thinking` or `-k client`. Both request at most
+2,048 tokens. The API also changes, so this is not a controlled timing benchmark.
+
+Record the model ID, runtime version and token budget with results. For each API report
+completed responses out of three, then valid JSON labels and correct labels.
+Timeouts and truncation are incomplete attempts, not incorrect labels.
+The test requires all three to finish and match. These checks cover output shape,
+answers grounded in a record and requested generation limits. They do not
+certify OWASP Top 10 compliance or measure server-side resource enforcement.
+
 ## JSON reports
 
 The [Draft 2020-12 schema](docs/report-v1.schema.json) describes `--format json`

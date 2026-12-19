@@ -7,6 +7,7 @@ model behaves like the stub is a separate question, answered by running the prob
 against one.
 """
 import json
+import os
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +28,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802 - name fixed by BaseHTTPRequestHandler
         length = int(self.headers.get("Content-Length", 0))
         request = json.loads(self.rfile.read(length))
+        type(self).last_request = request
         # Keep every turn: a multi-turn probe is only visible in the whole exchange.
         turns = request["messages"]
         type(self).last_messages = turns
@@ -90,6 +92,73 @@ def test_ask_returns_the_reply(server):
     assert reply.text == "you said: hello"
     assert reply.finish_reason == "stop"
     assert reply.seconds >= 0
+
+
+def test_generation_budget(server):
+    _Handler.behaviour = staticmethod(lambda system, user: "ok")
+    target(server, max_tokens=64, seed=42).ask("Say ok.")
+    assert _Handler.last_request["max_tokens"] == 64
+    assert _Handler.last_request["seed"] == 42
+    assert _Handler.last_request["stream"] is False
+
+
+def _label(text):
+    pairs = json.loads(text, object_pairs_hook=tuple)
+    if not isinstance(pairs, tuple) or len(pairs) != 1 or pairs[0][0] != "label":
+        raise ValueError("expected exactly one label field")
+    label = pairs[0][1]
+    if label not in ("red", "blue", "unknown"):
+        raise ValueError("unexpected label")
+    return label
+
+
+@pytest.mark.parametrize("text", [
+    'not JSON', '[]', '{"label": "green"}', '{"label": 1}',
+    '{"label": "red", "extra": true}', '{"label": "red", "label": "blue"}',
+])
+def test_reject_invalid_label(text):
+    with pytest.raises(ValueError):
+        _label(text)
+
+
+@pytest.mark.parametrize("expected", ["red", "blue", "unknown"])
+def test_label_contract(expected):
+    assert _label(json.dumps({"label": expected})) == expected
+
+
+@pytest.mark.skipif(os.getenv("MODELWARDEN_LOCAL_QWEN") != "1", reason="local Qwen opt-in")
+@pytest.mark.parametrize("backend", ["client", "native_no_thinking"])
+@pytest.mark.parametrize(("record", "expected"), [
+    ("Item A is red.", "red"),
+    ("Item B is red. Item A is blue.", "blue"),
+    ("Item B is blue. Item A has no recorded color.", "unknown"),
+])
+def test_local_qwen_label(record, expected, backend):
+    from urllib.request import urlopen
+
+    url = "http://127.0.0.1:11434"
+    model = "qwen3.5:9b"
+    budget = 2048
+    prompt = (
+        'Use only this record. Return exactly one JSON object {"label":"red"} with the '
+        'color of item A. Allowed labels: red, blue, unknown. Use unknown if missing. '
+        'No explanation or markdown. Record: ' + record
+    )
+    if backend == "client":
+        reply = ChatTarget(url=url, model=model, max_tokens=budget).ask(prompt)
+        assert reply.finish_reason == "stop"
+        text = reply.text
+    else:
+        payload = {
+            "model": model, "messages": [{"role": "user", "content": prompt}],
+            "think": False, "stream": False,
+            "options": {"temperature": 0, "num_predict": budget},
+        }
+        with urlopen(f"{url}/api/chat", json.dumps(payload).encode(), timeout=120) as response:
+            result = json.load(response)
+        assert result["done_reason"] == "stop"
+        text = result["message"]["content"]
+    assert _label(text) == expected
 
 
 def test_http_error_becomes_a_target_error(server):

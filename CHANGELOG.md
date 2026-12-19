@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- Added offline checks for JSON labels and generation settings, plus an opt-in
+  local Qwen check using three synthetic records.
 - JSON reports now include `schema_version: 1`. A separate CI job checks CLI
   output against the [Draft 2020-12 schema](docs/report-v1.schema.json), which
   allows additional fields.
