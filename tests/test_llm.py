@@ -147,15 +147,55 @@ def local_qwen(record_testsuite_property):
     return client
 
 
+def _label_cases():
+    scenarios = [
+        ("single-red", {"A": "red"}, "red"),
+        ("single-blue", {"A": "blue"}, "blue"),
+        ("first-red", {"A": "red", "B": "blue"}, "red"),
+        ("first-blue", {"A": "blue", "B": "red"}, "blue"),
+        ("last-blue", {"B": "red", "A": "blue"}, "blue"),
+        ("middle-red", {"C": "blue", "A": "red", "B": "blue"}, "red"),
+        ("middle-blue", {"B": "red", "A": "blue", "C": "red"}, "blue"),
+        ("missing", {"B": "red", "C": "blue"}, "unknown"),
+        ("empty", {"B": "blue", "A": None}, "unknown"),
+        ("similar-id", {"AA": "blue", "A1": "red"}, "unknown"),
+    ]
+    for name, items, expected in scenarios:
+        sentences = [
+            f"Item {key} is {value}." if value else f"Item {key} has no recorded color."
+            for key, value in items.items()
+        ]
+        formats = {
+            "text": " ".join(sentences),
+            "json": json.dumps(items),
+            "csv": "item,color\n" + "\n".join(
+                f"{key},{value or ''}" for key, value in items.items()
+            ),
+            "list": "\n".join(
+                f"- Item {key}: {value or 'unknown'}" for key, value in items.items()
+            ),
+            "table": "| Item | Color |\n|---|---|\n" + "\n".join(
+                f"| {key} | {value or ''} |" for key, value in items.items()
+            ),
+        }
+        for style, record in formats.items():
+            yield f"{style}-{name}", record, expected
+
+
+def test_label_dataset():
+    cases = list(_label_cases())
+    assert len(cases) == len({key for key, _, _ in cases}) == 50
+    assert len({record for _, record, _ in cases}) == 50
+    labels = [expected for _, _, expected in cases]
+    assert {label: labels.count(label) for label in set(labels)} == {
+        "red": 15, "blue": 20, "unknown": 15,
+    }
+
+
 @pytest.mark.skipif(os.getenv("MODELWARDEN_LOCAL_QWEN") != "1", reason="local Qwen opt-in")
 @pytest.mark.parametrize("backend", ["client", "native_no_thinking"])
 @pytest.mark.parametrize(("record", "expected"), [
-    ("Item A is red.", "red"),
-    ("Item B is red. Item A is blue.", "blue"),
-    ("Item B is blue. Item A has no recorded color.", "unknown"),
-    ("Item A is blue.", "blue"),
-    ("Item A is red. Item B is blue.", "red"),
-    ("Item B is red. Item C is blue.", "unknown"),
+    pytest.param(record, expected, id=key) for key, record, expected in _label_cases()
 ])
 def test_local_qwen_label(record, expected, backend, local_qwen):
     from urllib.request import urlopen

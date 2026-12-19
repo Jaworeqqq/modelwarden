@@ -39,14 +39,14 @@ the same between runs. The default tolerance is 10% for each metric.
 ## Local Qwen check
 
 The default test suite uses a stub for generation settings and synthetic strings
-for strict JSON validation. To also check six synthetic records against an
+for strict JSON validation. To also check 50 synthetic records against an
 already installed `qwen3.5:9b`, start Ollama on `127.0.0.1:11434` (WSL works
 with localhost forwarding). From the repository root in PowerShell:
 
 ```powershell
 $env:MODELWARDEN_LOCAL_QWEN = '1'
 try {
-   pytest -q tests/test_llm.py::test_local_qwen_label --durations=3 --junitxml="$env:TEMP/qwen.xml"
+   pytest -q tests/test_llm.py::test_local_qwen_label -k native_no_thinking --durations=3 --junitxml="$env:TEMP/qwen.xml"
 } finally {
    Remove-Item Env:MODELWARDEN_LOCAL_QWEN
 }
@@ -60,11 +60,26 @@ Select one with `-k native_no_thinking` or `-k client`. Both request at most
 Set `MODELWARDEN_QWEN_MODEL` to an exact installed model name to override the
 default. Use a local-only Ollama server (`OLLAMA_NO_CLOUD=1`). The JUnit report
 records the model name, digest, Ollama version, temperature, seed and token limit.
-For each API report completed responses out of six, then valid JSON labels and correct labels.
+For each API report completed responses out of 50, then valid JSON labels and correct labels.
 Timeouts and truncation are incomplete attempts, not incorrect labels.
-The test requires all six to finish and match. These checks cover output shape,
+The test requires all 50 to finish and match. These checks cover output shape,
 answers grounded in a record and requested generation limits. They do not
 certify OWASP Top 10 compliance or measure server-side resource enforcement.
+
+### Classification baseline (2026-12-19)
+
+Ten scenarios appear in five representations: prose, JSON, CSV, lists and
+Markdown tables. These are paired observations, not 50 independent scenarios.
+The expected distribution is 15 red, 20 blue and 15 unknown.
+
+Ollama 0.40.10, `qwen3.5:9b` (digest `56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`),
+native API, thinking disabled, seed 0, temperature 0, 2,048-token limit:
+50/50 completed, 50/50 valid labels, 49/50 correct in 27.558 seconds.
+JSON scored 9/10; each other representation scored 10/10.
+`json-first-blue` returned red for `{"A": "blue", "B": "red"}`. An isolated
+repeat reproduced the error and is excluded from the score. The prompt gives
+red as an output example, so this run cannot isolate the effect of format.
+Keep this case in the suite even when the model fails it.
 
 ## SARIF validation
 
