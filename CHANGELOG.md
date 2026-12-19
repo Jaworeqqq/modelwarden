@@ -5,6 +5,7 @@ cadence.
 
 ## Unreleased
 
+- Added offline `doctor` diagnostics with console and JSON output.
 - JSON findings now include a nullable source line and the same fingerprint as
   baseline and SARIF reports. Both fields remain optional for older v1 reports.
 - Added offline checks for JSON labels and generation settings, plus an opt-in

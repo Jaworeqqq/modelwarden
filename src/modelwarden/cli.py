@@ -1,9 +1,11 @@
-"""Command-line entry point: `modelwarden scan`, `rules`, `lock` and `probe`."""
+"""Command-line entry point for modelwarden."""
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
+import platform
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -60,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    doctor = sub.add_parser("doctor", help="check the local installation offline")
+    output = doctor.add_mutually_exclusive_group()
+    output.add_argument("-f", "--format", choices=("console", "json"), default="console")
+    output.add_argument("--json", dest="format", action="store_const", const="json")
 
     scan = sub.add_parser("scan", help="scan model files and directories")
     scan.add_argument("paths", nargs="+", type=Path)
@@ -230,8 +237,47 @@ def _write_lock(path: Path, output: Path | None) -> int:
     return EXIT_OK
 
 
+def _doctor(as_json: bool) -> int:
+    python_ok = sys.version_info >= (3, 12)
+    registry_error = None
+    scanners = rules = 0
+    try:
+        registry = Registry.default()
+        scanners = len(registry.scanners)
+        rules = len(registry.rules)
+        if not scanners or not rules:
+            registry_error = "Empty scanner or rule catalogue"
+    except Exception as exc:
+        registry_error = f"{type(exc).__name__}: {exc}"
+
+    try:
+        rag_available = importlib.util.find_spec("onnxruntime") is not None
+    except (ImportError, OSError, ValueError):
+        rag_available = False
+
+    ok = python_ok and bool(__version__) and registry_error is None
+    if as_json:
+        print(json.dumps({
+            "ok": ok,
+            "python": {"version": platform.python_version(), "minimum": "3.12", "ok": python_ok},
+            "package": {"name": "modelwarden", "version": __version__},
+            "registry": {"scanners": scanners, "rules": rules, "error": registry_error},
+            "rag": {"optional": True, "dependency": "onnxruntime", "available": rag_available},
+        }))
+    else:
+        print(f"Python: {platform.python_version()} (requires >=3.12)")
+        print(f"Package: modelwarden {__version__ or 'unknown version'}")
+        print(f"Registry: {registry_error or f'{scanners} scanners, {rules} rules'}")
+        print(f"RAG (optional, onnxruntime): {'available' if rag_available else 'unavailable'}")
+        print("Status: OK" if ok else "Status: FAILED")
+    return EXIT_OK if ok else EXIT_USAGE
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "doctor":
+        return _doctor(args.format == "json")
+
     registry = Registry.default()
 
     if args.command == "rules":
