@@ -11,6 +11,17 @@ def answer(label):
     return {"finish_reason": "stop", "text": json.dumps({"label": label})}
 
 
+@pytest.mark.parametrize("fields", [
+    {"schema_version": True}, {"schema_version": 2}, {"execution": None}, {"execution": {}},
+    {"execution": {"runtime": " "}}, {"execution": {"model_revision": "a" * 129}},
+    {"execution": {"context_tokens": 0}}, {"execution": {"duration_ms": False}},
+    {"execution": {"duration_ms": -1}}, {"execution": {"extra": "unreported"}},
+])
+def test_invalid_replay_metadata(fields):
+    with pytest.raises(ValueError):
+        evaluate(json.dumps({"model": "fixture", "responses": {}, **fields}))
+
+
 def test_mixed_report_excludes_raw_text():
     responses = {
         "public-json-first-blue": answer("blue"),

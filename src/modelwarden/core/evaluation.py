@@ -86,6 +86,22 @@ def _unique(pairs: list[tuple[str, object]]) -> dict:
     return fields
 
 
+def _execution(value: object) -> dict:
+    if not isinstance(value, dict) or not value:
+        raise ValueError("expected a nonempty execution object")
+    for key, item in value.items():
+        if key in ("runtime", "model_revision", "quantization"):
+            if not isinstance(item, str) or not item.strip() or len(item) > 128:
+                raise ValueError(f"execution.{key} must be a nonblank string up to 128 characters")
+        elif key in ("duration_ms", "context_tokens"):
+            minimum = 0 if key == "duration_ms" else 1
+            if type(item) is not int or item < minimum:
+                raise ValueError(f"execution.{key} must be an integer >= {minimum}")
+        else:
+            raise ValueError("unknown execution field")
+    return value
+
+
 def evaluate(raw: str) -> dict:
     """Score a complete or partial replay without retaining response text."""
     if not isinstance(raw, str):
@@ -93,6 +109,9 @@ def evaluate(raw: str) -> dict:
     saved = json.loads(raw.removeprefix("\ufeff"), object_pairs_hook=_unique)
     if not isinstance(saved, dict):
         raise ValueError("expected a replay object")
+    version = saved.get("schema_version", 1)
+    if type(version) is not int or version != 1:
+        raise ValueError("unsupported replay schema_version")
     if saved.get("dataset", DATASET) != DATASET:
         raise ValueError("unsupported dataset")
     model = saved.get("model")
@@ -114,6 +133,7 @@ def evaluate(raw: str) -> dict:
         "dataset": DATASET,
         "model": model,
         "source": source,
+        **({"execution": _execution(saved["execution"])} if "execution" in saved else {}),
         "total": len(outcomes),
         "counts": dict(Counter(outcomes.values())),
         "outcomes": outcomes,

@@ -193,6 +193,36 @@ Each JSON score includes `replay_sha256` for the original UTF-8 file bytes,
 including line endings and any BOM. The digest identifies the input; it does
 not verify who produced it or which model ran.
 
+#### Replay metadata
+
+The [evaluation v1 schema](docs/evaluation-v1.schema.json) covers replay inputs,
+single scores, multi-run histories and comparisons. Select the corresponding
+`$defs` entry (`replay`, `score`, `history` or `comparison`) when validating a
+specific document type. Single-run history returns a score. Older replays without
+`schema_version` default to `1`. The schema checks document structure; the scorer
+checks duplicate keys, computes outcomes and enforces profile limits.
+
+Optional fields at the top level of a replay:
+
+```json
+{
+  "schema_version": 1,
+  "execution": {
+    "runtime": "example-runtime 1.0",
+    "model_revision": "example-revision",
+    "quantization": "Q4",
+    "context_tokens": 4096,
+    "duration_ms": 12500
+  }
+}
+```
+
+Supply only known values. `execution` requires at least one of these fields.
+Strings must be nonblank and at most 128 characters. Use a positive integer for
+the configured context window and a nonnegative integer for the whole run's
+elapsed milliseconds. These values are self-reported, copied into JSON scores
+and ignored for scoring. Do not put private information in these fields.
+
 See the [OWASP LLM Top 10 control matrix](docs/control-matrix.md) for what these
 checks measure and which properties require separate deployment evidence.
 

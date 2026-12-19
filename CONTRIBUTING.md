@@ -145,8 +145,14 @@ To reproduce it in a separate environment:
 ```bash
 python -m pip install pytest "jsonschema>=4.18"
 python -c "from jsonschema import Draft202012Validator"
-python -m pytest -q tests/test_cli.py::test_json_schema
+python -m pytest -q tests/test_cli.py::test_json_schema tests/test_evaluation_schema.py
 ```
+
+To check a built distribution, install it in a separate clean environment and
+set `MODELWARDEN_INSTALLED_CLI` to the absolute path of its `modelwarden`
+executable before running the evaluation schema test. Keep pytest and jsonschema
+in the test runner environment. Package and release workflows repeat this for
+both the wheel and source distribution before accepting the artifacts.
 
 ## Rules that are not negotiable
 

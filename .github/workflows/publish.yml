@@ -63,22 +63,26 @@ jobs:
           echo "tag=$tag package=$pkg"
           test "$tag" = "$pkg"
 
-      - run: pip install build
+      - run: python -m pip install build pytest "jsonschema>=4.18"
       - run: python -m build
 
-      - name: Smoke test the installed wheel
+      - name: Verify both installed distributions before upload
         shell: bash
         run: |
           unset PYTHONPATH
           cd "$(mktemp -d)"
-          python -m venv smoke
-          smoke/bin/python -m pip install --no-index --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
-          smoke/bin/python -m pip check
-          smoke/bin/python -I -m modelwarden --help
-          version=$(smoke/bin/modelwarden --version)
-          echo "$version"
-          test "$version" = "modelwarden ${GITHUB_REF_NAME#v}"
-            smoke/bin/modelwarden doctor --json | smoke/bin/python -I -m json.tool
+          for artifact in "$GITHUB_WORKSPACE"/dist/*.whl "$GITHUB_WORKSPACE"/dist/*.tar.gz; do
+            env_dir=$(mktemp -d)
+            python -m venv "$env_dir"
+            bin="$env_dir/bin"
+            "$bin/python" -m pip install --no-deps --no-cache-dir "$artifact"
+            "$bin/python" -m pip check
+            "$bin/python" -I -m modelwarden --help
+            test "$("$bin/modelwarden" --version)" = "modelwarden ${GITHUB_REF_NAME#v}"
+            "$bin/modelwarden" doctor --json | "$bin/python" -I -m json.tool
+            MODELWARDEN_INSTALLED_CLI="$bin/modelwarden" \
+              python -m pytest -q "$GITHUB_WORKSPACE/tests/test_evaluation_schema.py"
+          done
 
       - uses: actions/upload-artifact@v4
         with:

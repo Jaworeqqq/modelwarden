@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Documented the evaluation v1 JSON contract and added optional execution
+  metadata for runtime, revision, quantization, context size and elapsed time.
+  Package and release checks validate both installed distributions against it.
 - Added TOML quality gates for `evaluate` and `compare`, with candidate limit
   failures and SHA-256 replay identifiers in JSON reports.
 - Added `dataset`, `evaluate`, `compare`, `history` and `report` for offline

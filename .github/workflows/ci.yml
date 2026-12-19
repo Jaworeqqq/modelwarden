@@ -68,4 +68,6 @@ jobs:
       - name: Validate JSON and SARIF reports
         env:
           SARIF_SCHEMA_PATH: ${{ runner.temp }}/sarif.json
-        run: python -m pytest -q tests/test_cli.py::test_json_schema tests/test_sarif_schema.py
+        run: >-
+          python -m pytest -q tests/test_cli.py::test_json_schema
+          tests/test_sarif_schema.py tests/test_evaluation_schema.py

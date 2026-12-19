@@ -14,6 +14,20 @@ def test_replay_identity():
     assert evaluate(raw + "\n")["replay_sha256"] != digest
 
 
+    def test_execution_metadata_in_history(tmp_path, capsys):
+        metadata = {"runtime": "fixture", "model_revision": "v2", "quantization": "none",
+            "duration_ms": 0, "context_tokens": 4096}
+        path = tmp_path / "new.json"
+        data = {"schema_version": 1, "model": "new", "source": "mock", "execution": metadata,
+            "responses": {}}
+        path.write_text(json.dumps(data), encoding="utf-8")
+        old = replay(tmp_path, "old", "public-text-single-red")
+        assert main(["history", old, str(path), "-f", "json"]) == 0
+        before, after = json.loads(capsys.readouterr().out)
+        assert "execution" not in before
+        assert after["execution"] == metadata
+
+
 def replay(tmp_path, model, case, source="mock"):
     path = tmp_path / f"{model}.json"
     record = {"finish_reason": "stop", "text": '{"label":"red"}'}
