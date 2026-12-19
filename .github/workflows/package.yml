@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.14"]
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v5
 
@@ -27,42 +27,4 @@ jobs:
       - run: python -m build --outdir "$RUNNER_TEMP/dist"
 
       - name: Smoke test the installed wheel and sdist
-        shell: bash
-        run: |
-          unset PYTHONPATH
-          cd "$(mktemp -d)"
-          for artifact in "$RUNNER_TEMP"/dist/*.whl "$RUNNER_TEMP"/dist/*.tar.gz; do
-            echo "Testing $artifact"
-            env_dir=$(mktemp -d)
-            python -m venv "$env_dir"
-            bin="$env_dir/bin"
-            "$bin/python" -m pip install --no-deps --no-cache-dir "$artifact"
-            "$bin/python" -m pip check
-            "$bin/python" -I -m modelwarden --help
-            "$bin/modelwarden" --help
-            version=$("$bin/python" -I -c 'from importlib.metadata import version; print(version("modelwarden"))')
-            test "$("$bin/modelwarden" --version)" = "modelwarden $version"
-            "$bin/modelwarden" doctor --json | "$bin/python" -I -m json.tool
-            "$bin/python" -I -c 'from importlib.resources import files; assert all((files("modelwarden") / "web" / name).read_bytes() for name in ("index.html", "style.css", "app.js"))'
-            sample="$GITHUB_WORKSPACE/examples/policy-replay.json"
-            "$bin/python" -I -c 'import sys; from pathlib import Path; from modelwarden.sdk import evaluate; assert evaluate(Path(sys.argv[1]).read_bytes().decode("utf-8"), min_correct=2).passed' "$sample"
-            db="$env_dir/history.db"
-            "$bin/modelwarden" evaluate "$sample" --min-correct 2 --save-db "$db"
-            run_id=$("$bin/modelwarden" runs --db "$db" list | "$bin/python" -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])')
-            "$bin/modelwarden" runs --db "$db" bundle "$run_id" -o "$env_dir/evidence.zip"
-            "$bin/modelwarden" verify "$env_dir/evidence.zip"
-            examples="$GITHUB_WORKSPACE/examples"
-            "$bin/modelwarden" review "$examples/colors-over-refusal.json" "$examples/colors-replay.json" \
-              --dataset "$examples/colors.jsonl" --profile "$examples/colors-review.toml" \
-              -o "$env_dir/review.json"
-            "$bin/python" -I -m json.tool "$env_dir/review.json"
-            "$bin/modelwarden" datasets breakdown "$sample" | "$bin/python" -I -m json.tool
-            for example in rag-visibility mcp-approval; do
-              prefix="$examples/packs/$example"
-              "$bin/modelwarden" packs validate "$prefix.json" "$prefix-before.json" "$prefix-after.json"
-            done
-            MODELWARDEN_INSTALLED_CLI="$bin/modelwarden" \
-              python -m pytest -q "$GITHUB_WORKSPACE/tests/test_evaluation_schema.py"
-            "$bin/modelwarden" report "$sample" -o report.html
-            grep -q 'sample-only' report.html
-          done
+        run: python tools/check_dist.py "$RUNNER_TEMP/dist"

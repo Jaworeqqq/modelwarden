@@ -13,9 +13,8 @@ carry forward a passing result from a different revision.
   with `pytest -q -rs`. Leave optional model and recorded replay inputs unset.
 - [ ] Check CI on Ubuntu and Windows for Python 3.12, 3.13 and 3.14, including
   the separate JSON and pinned SARIF schema checks. Review the coverage XML.
-- [ ] Check Package on Python 3.12 and 3.14. Install the wheel and source
-  archive separately outside the checkout. Require `pip check`, CLI version,
-  help, `doctor --json` and the [installed contract test](../CONTRIBUTING.md#json-reports).
+- [ ] Check Package on Python 3.12, 3.13 and 3.14. Install the wheel and source
+  archive separately using the [shared distribution check](#distribution-check).
 - [ ] Exercise the [offline walkthrough](../README.md#offline-policy-evaluation).
   Export 100 unique cases, inspect the standalone HTML and confirm the mock
   replay scores 2/100. Its default evaluation must exit `1`, not `0` or `2`.
@@ -35,6 +34,49 @@ carry forward a passing result from a different revision.
   regression before adopting a new baseline.
 - [ ] Review changes to the public CLI, report fields, exit codes and runtime
   dependencies. Record any required migration or rollback steps.
+
+## Distribution check
+
+Run from the matching checkout in a clean Python environment. Choose a new,
+empty output directory. Building and installing may download build tools;
+the examples use only local synthetic data and never call a model.
+
+```sh
+python -m pip install build pytest "jsonschema>=4.18"
+python -m build --outdir dist
+python tools/check_dist.py dist
+```
+
+Both Package and Publish run [the same driver](../tools/check_dist.py).
+It requires exactly one wheel and one source archive and installs each without
+runtime dependencies in its own temporary environment outside the checkout.
+It checks `pip check`, both CLI entry points, the installed version, the
+[evaluation schemas](../CONTRIBUTING.md#json-reports) and the
+[installed examples](../tools/check_installed.py). Require a `Passed:` line
+for each file and a zero exit code. A blocked console launcher is not a pass.
+Publish also supplies `--tag "$GITHUB_REF_NAME"`. Passing a proposed `--tag`
+locally only compares versions; it does not create a Git tag or upload files.
+
+## Compatibility review
+
+Review these interfaces independently of the package version. The public
+Python entry points are exported by [modelwarden.sdk](../src/modelwarden/sdk.py);
+internal modules and dashboard HTTP routes are not SDK entry points.
+
+| Interface | Acceptance criteria |
+| --- | --- |
+| `evaluate`, `Evaluation` | Preserve [v1](evaluation-v1.schema.json) and [v2](evaluation-v2.schema.json) scores. Check `score`, [gate](gate-v1.schema.json), `passed` and `junit()` separately. The sample fails the default threshold and passes at two. |
+| `review` | [Policy review v1](review-v1.schema.json) distinguishes `PASS` (0), `FAIL` (1) and `INSUFFICIENT_EVIDENCE` (1). Invalid inputs exit 2. |
+| `review_pack` | Check [pack v1](control-pack-v1.schema.json) and [control review v1](control-review-v1.schema.json) independently. Both bundled comparisons exit 1 for different reasons. |
+| `breakdown`, `stream` | Keep built-in dataset identities and family counts. Streaming aggregates must match the equivalent replay without per-case outcomes. |
+| `runs`, `verify` | Compare an exported score to the original and verify the new bundle. This checks a round trip, not compatibility with an older database or proof of authorship. |
+
+For a history rollback rehearsal, stop writers and keep the original database
+closed. Take a consistent SQLite backup, test a disposable copy with the
+candidate, compare named baselines and exported scores, then reopen the copy
+with the previous installation. If it cannot read the result, retain the copy
+for diagnosis and use the previous installation with the untouched backup.
+Account separately for any writes made after the backup.
 
 ## After an approved tag
 

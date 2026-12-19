@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Unified branch and pre-publication checks for installed wheels and source
+  archives. `python tools/check_dist.py dist` exercises CLI and SDK agreement,
+  policy and pack decisions, streaming, history exports and evidence verification.
 - Added data-only `packs validate`, `packs review` and `sdk.review_pack` with
   mock document visibility and tool approval examples, explicit stage evidence
   and family holdout checks. `datasets breakdown` and `sdk.breakdown` show known

@@ -863,8 +863,9 @@ The suite builds malicious samples from raw opcodes at test time, so no maliciou
 binary is ever committed. It runs with `pickle.load`, `pickle.loads` and
 `pickle.Unpickler` replaced by tripwires. The Ubuntu and Windows test matrix
 installs only `pytest` and `ruff` on Python 3.12 through 3.14. Separate jobs
-validate JSON and SARIF 2.1.0 reports and test wheel and source installations
-in clean environments on Python 3.12 and 3.14.
+validate JSON and SARIF 2.1.0 reports and run the [distribution check](docs/release.md#distribution-check)
+on Ubuntu for all three Python versions. Each wheel and source installation
+must reproduce the expected offline CLI and SDK results in a clean environment.
 
 To reproduce the [benign fixture measurements](docs/rules.md#benign-reference-set),
 run `python tools/benchmark.py --benign --json`. For JSON rendering timings use
