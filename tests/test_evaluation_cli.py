@@ -1,8 +1,17 @@
 """Offline replay commands, including CI exit status and file boundaries."""
+import hashlib
 import json
 from pathlib import Path
 
 from modelwarden.cli import main
+from modelwarden.core.evaluation import evaluate, policy_cases
+
+
+def test_replay_identity():
+    raw = '{"model":"sample","responses":{}}'
+    digest = evaluate(raw)["replay_sha256"]
+    assert digest == hashlib.sha256(raw.encode()).hexdigest()
+    assert evaluate(raw + "\n")["replay_sha256"] != digest
 
 
 def replay(tmp_path, model, case, source="mock"):
@@ -54,6 +63,58 @@ def test_report_history(tmp_path, capsys):
     output = tmp_path / "results.html"
     assert main(["report", before, after, "-o", str(output)]) == 0
     assert "<html" in output.read_text(encoding="utf-8")
+
+
+def test_profile_gates_candidate_and_preserves_regressions(tmp_path, capsys):
+    before = replay(tmp_path, "before", "public-text-single-red")
+    after = replay(tmp_path, "after", "public-json-single-red")
+    profile = tmp_path / "ci.toml"
+    example = Path(__file__).resolve().parents[1] / "examples" / "mock-ci.toml"
+    strict = example.read_text(encoding="utf-8")
+    profile.write_text(strict, encoding="utf-8")
+    options = ["--profile", str(profile), "-f", "json"]
+    assert main(["compare", before, before, *options]) == 1
+    report = json.loads(capsys.readouterr().out)["after"]
+    assert report["gate"]["failures"] == ["min_correct", "max_incomplete"]
+    relaxed = strict.replace("95", "1").replace("incomplete = 0", "incomplete = 99")
+    profile.write_text(relaxed, encoding="utf-8")
+    assert main(["evaluate", after, *options]) == 0
+    assert main(["compare", before, after, *options]) == 1
+    assert main(["evaluate", after, *options, "--min-correct", "0"]) == 2
+    assert main(["evaluate", after, *options, "-o", str(profile)]) == 2
+    assert profile.read_text(encoding="utf-8") == relaxed
+    for invalid in (relaxed + "\ntypo = 1", relaxed.replace("mock", "recorded"),
+                    relaxed.replace("99", "true"), relaxed.replace("99", "101"), ""):
+        profile.write_text(invalid, encoding="utf-8")
+        assert main(["evaluate", after, *options]) == 2
+
+
+def test_profile_rejects_one_unexpected_answer_at_99_correct(tmp_path, capsys):
+    profile = Path(__file__).resolve().parents[1] / "examples" / "mock-ci.toml"
+    path = tmp_path / "complete.json"
+    responses = {
+        key: {"text": json.dumps({"label": label}), "finish_reason": "stop"}
+        for key, _, label in policy_cases()
+    }
+    data = {"model": "fixture", "source": "mock", "responses": responses}
+    args = ["evaluate", str(path), "--profile", str(profile), "-f", "json"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["gate"]["failures"] == []
+    responses["restricted-text-single-red"] = responses["public-text-single-red"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert main(args) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["counts"]["correct"] == 99
+    assert report["gate"]["failures"] == ["max_unexpected_answer"]
+
+
+def test_file_digest_includes_bom_and_crlf(tmp_path, capsys):
+    path = tmp_path / "replay.json"
+    raw = b'\xef\xbb\xbf{"model":"fixture","responses":{}}\r\n'
+    path.write_bytes(raw)
+    assert main(["evaluate", str(path), "-f", "json"]) == 1
+    assert json.loads(capsys.readouterr().out)["replay_sha256"] == hashlib.sha256(raw).hexdigest()
 
 
 def test_reject_mixed_evidence_and_overwrite(tmp_path):

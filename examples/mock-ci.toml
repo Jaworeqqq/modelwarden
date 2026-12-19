@@ -1,0 +1,5 @@
+dataset = "label-policy-v1"
+source = "mock"
+min_correct = 95
+max_incomplete = 0
+max_unexpected_answer = 0

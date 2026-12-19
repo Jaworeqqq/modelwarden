@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- Added TOML quality gates for `evaluate` and `compare`, with candidate limit
+  failures and SHA-256 replay identifiers in JSON reports.
 - Added `dataset`, `evaluate`, `compare`, `history` and `report` for offline
   policy replays. Shared scoring keeps all 100 cases in the denominator.
   Console, JSON, CSV and standalone HTML exports omit raw response text.

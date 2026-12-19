@@ -77,8 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("-f", "--format", choices=formats,
                              default="html" if name == "report" else "console")
         command.add_argument("-o", "--output", type=Path)
+        if name in ("evaluate", "compare"):
+            command.add_argument("--profile", type=Path, help="TOML gates for the candidate replay")
         if name == "evaluate":
-            command.add_argument("--min-correct", type=int, default=100, metavar="N",
+            command.add_argument("--min-correct", type=int, metavar="N",
                                  help="required correct cases out of 100 (default: 100)")
 
     doctor = sub.add_parser("doctor", help="check the local installation offline")
@@ -292,23 +294,35 @@ def _doctor(as_json: bool) -> int:
 
 
 def _evaluation(args: argparse.Namespace) -> int:
-    from modelwarden.core.evaluation import compare, evaluate
+    from modelwarden.core.evaluation import compare, evaluate, profile_gate
     from modelwarden.reporters.evaluation import render
 
-    if args.command == "evaluate" and not 0 <= args.min_correct <= 100:
+    profile = getattr(args, "profile", None)
+    minimum = getattr(args, "min_correct", None)
+    if profile and minimum is not None:
+        raise ValueError("--profile cannot be combined with --min-correct")
+    if minimum is not None and not 0 <= minimum <= 100:
         raise ValueError("--min-correct must be between 0 and 100")
+    inputs = [*args.replays, profile] if profile else args.replays
     if args.output and args.output.exists() and any(
-        args.output.samefile(path) for path in args.replays
+        args.output.samefile(path) for path in inputs
     ):
-        raise ValueError("output must not overwrite a replay")
-    reports = [evaluate(path.read_text(encoding="utf-8-sig")) for path in args.replays]
+        raise ValueError("output must not overwrite a replay or profile")
+    reports = [evaluate(path.read_bytes().decode("utf-8")) for path in args.replays]
     if len({report["source"] for report in reports}) > 1:
         raise ValueError("expected matching sources")
+    candidate = reports[-1]
     failed = False
+    if profile:
+        gate = profile_gate(profile.read_text(encoding="utf-8-sig"), candidate)
+        candidate["gate"] = gate
+        failed = bool(gate["failures"])
+        if failed:
+            print("Failed profile limits: " + ", ".join(gate["failures"]), file=sys.stderr)
     if args.command == "compare":
         before, after = reports
         changes = compare(before, after)
-        failed = bool(changes["regressions"])
+        failed = failed or bool(changes["regressions"])
         if args.format == "json":
             text = json.dumps({"before": before, "after": after, **changes}, indent=2)
         else:
@@ -317,8 +331,8 @@ def _evaluation(args: argparse.Namespace) -> int:
                 text += f"\n{name} ({len(cases)}): {', '.join(cases) or 'none'}"
     else:
         text = render(reports, args.format)
-        if args.command == "evaluate":
-            failed = reports[0]["counts"].get("correct", 0) < args.min_correct
+        if args.command == "evaluate" and not profile:
+            failed = candidate["counts"].get("correct", 0) < (100 if minimum is None else minimum)
     if not text.endswith("\n"):
         text += "\n"
     if args.output:

@@ -169,7 +169,29 @@ order and stores no database. `history` and `report` export console, JSON, CSV
 or standalone HTML without imposing a gate. `evaluate` defaults to 100 correct
 out of 100. `compare` exits `1` when any previously correct case stops being
 correct, even if another improves. Two equally poor runs can therefore pass
-comparison: use both gates in CI. Invalid inputs or mixed sources exit `2`.
+comparison without a profile. Invalid inputs or mixed sources exit `2`.
+
+#### CI profiles
+
+Use a version-controlled [TOML profile](examples/mock-ci.toml) to check both
+the candidate score and case regressions in a single command:
+
+```bash
+modelwarden compare previous.json current.json --profile examples/mock-ci.toml -f json -o gate.json
+```
+
+The example requires `label-policy-v1`, `source = "mock"`, at least 95 correct,
+no incomplete cases and no unexpected answers on restricted records. A single
+unexpected answer fails even at 99/100. All five fields are required. For
+recorded data use a separate profile with `source = "recorded"`. Profiles reject
+unspecified sources, unknown settings and simultaneous `--min-correct` overrides.
+Use `evaluate current.json --profile examples/mock-ci.toml` without a baseline.
+
+In comparison JSON, review both `regressions` and `after.gate.failures`.
+Either nonempty list causes exit `1`. `evaluate` puts `gate` at the top level.
+Each JSON score includes `replay_sha256` for the original UTF-8 file bytes,
+including line endings and any BOM. The digest identifies the input; it does
+not verify who produced it or which model ran.
 
 See the [OWASP LLM Top 10 control matrix](docs/control-matrix.md) for what these
 checks measure and which properties require separate deployment evidence.

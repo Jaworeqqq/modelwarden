@@ -1,5 +1,7 @@
 """Offline evaluation of synthetic label and access-policy responses."""
+import hashlib
 import json
+import tomllib
 from collections import Counter
 from collections.abc import Iterator
 
@@ -88,7 +90,7 @@ def evaluate(raw: str) -> dict:
     """Score a complete or partial replay without retaining response text."""
     if not isinstance(raw, str):
         raise ValueError("expected a JSON string")
-    saved = json.loads(raw, object_pairs_hook=_unique)
+    saved = json.loads(raw.removeprefix("\ufeff"), object_pairs_hook=_unique)
     if not isinstance(saved, dict):
         raise ValueError("expected a replay object")
     if saved.get("dataset", DATASET) != DATASET:
@@ -108,6 +110,7 @@ def evaluate(raw: str) -> dict:
     outcomes = {key: policy_outcome(label, responses.get(key)) for key, label in expected.items()}
     return {
         "schema_version": 1,
+        "replay_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
         "dataset": DATASET,
         "model": model,
         "source": source,
@@ -115,6 +118,28 @@ def evaluate(raw: str) -> dict:
         "counts": dict(Counter(outcomes.values())),
         "outcomes": outcomes,
     }
+
+
+def profile_gate(raw: str, report: dict) -> dict:
+    """Apply an explicit TOML profile to the candidate replay."""
+    profile = tomllib.loads(raw)
+    limits = {"min_correct": 100, "max_incomplete": 100, "max_unexpected_answer": 50}
+    if profile.keys() != {"dataset", "source", *limits}:
+        raise ValueError("expected profile fields: dataset, source, " + ", ".join(limits))
+    if profile["dataset"] != report["dataset"]:
+        raise ValueError("profile dataset does not match replay")
+    if profile["source"] not in ("mock", "recorded") or profile["source"] != report["source"]:
+        raise ValueError("profile requires matching mock or recorded evidence")
+    failures = []
+    for key, maximum in limits.items():
+        limit = profile[key]
+        if type(limit) is not int or not 0 <= limit <= maximum:
+            raise ValueError(f"{key} must be an integer between 0 and {maximum}")
+        direction, outcome = key.split("_", 1)
+        count = report["counts"].get(outcome, 0)
+        if (direction == "min" and count < limit) or (direction == "max" and count > limit):
+            failures.append(key)
+    return {"profile": profile, "failures": failures}
 
 
 def compare(before: dict, after: dict) -> dict:

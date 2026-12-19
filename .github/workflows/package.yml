@@ -45,6 +45,11 @@ jobs:
             "$bin/modelwarden" doctor --json | "$bin/python" -I -m json.tool
             sample="$GITHUB_WORKSPACE/examples/policy-replay.json"
             "$bin/modelwarden" evaluate "$sample" --min-correct 2
+            profile="$GITHUB_WORKSPACE/examples/mock-ci.toml"
+            status=0
+            "$bin/modelwarden" compare "$sample" "$sample" --profile "$profile" -f json > gate.json || status=$?
+            test "$status" -eq 1
+            "$bin/python" -I -c 'import json; assert "max_incomplete" in json.load(open("gate.json"))["after"]["gate"]["failures"]'
             "$bin/modelwarden" report "$sample" -o report.html
             grep -q 'sample-only' report.html
           done

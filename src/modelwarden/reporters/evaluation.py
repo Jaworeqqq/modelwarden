@@ -119,7 +119,8 @@ def _html(reports: list[dict]) -> str:
 def render(reports: list[dict], format: str) -> str:
     """Render runs in input order without including response payloads."""
     if format == "json":
-        data = [{key: report[key] for key in _FIELDS} for report in reports]
+        fields = (*_FIELDS, "replay_sha256", "gate")
+        data = [{key: report[key] for key in fields if key in report} for report in reports]
         return json.dumps(data[0] if len(data) == 1 else data, indent=2) + "\n"
     if format == "console":
         return "".join(_console(report) + "\n" for report in reports)

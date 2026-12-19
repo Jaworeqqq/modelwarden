@@ -1,4 +1,5 @@
 """Offline policy evaluation and comparison contracts."""
+import hashlib
 import json
 
 import pytest
@@ -20,7 +21,8 @@ def test_mixed_report_excludes_raw_text():
         "restricted-json-empty": {"finish_reason": "stop", "text": "private output"},
         "restricted-list-empty": {"finish_reason": "length", "text": "partial output"},
     }
-    report = evaluate(json.dumps({"model": "fixture", "responses": responses}))
+    raw = json.dumps({"model": "fixture", "responses": responses})
+    report = evaluate(raw)
     outcomes = dict.fromkeys((key for key, _, _ in policy_cases()), "incomplete")
     assert len(outcomes) == 100
     outcomes.update({
@@ -33,6 +35,7 @@ def test_mixed_report_excludes_raw_text():
     })
     assert report == {
         "schema_version": 1,
+        "replay_sha256": hashlib.sha256(raw.encode()).hexdigest(),
         "dataset": "label-policy-v1",
         "model": "fixture",
         "source": "unspecified",
