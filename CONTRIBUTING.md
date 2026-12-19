@@ -16,8 +16,10 @@ nothing but `pytest` and `ruff`.
 CI and release tags run the gate on Ubuntu and Windows with Python 3.12, 3.13
 and 3.14. Python 3.12 remains the minimum. Filesystem tests skip unavailable
 features such as FIFOs or missing Windows symlink privileges. Use `pytest -q -rs`
-to see the reasons. Before publication, a fresh environment installs the wheel
-offline and checks dependencies, module help and the CLI version against the tag.
+to see the reasons. Follow the [release checklist](docs/release.md) before tagging.
+The separate coverage job installs `coverage>=7.6` alongside pytest, measures
+lines and branches in `src/modelwarden` and uploads the `coverage-xml` artifact.
+It is informational; the bare test matrix remains independent of coverage.
 
 ## Report benchmark
 
@@ -34,7 +36,8 @@ to avoid UTF-16 output. The default workload warms up once, times five renders
 of 1,000 synthetic findings, then measures peak Python allocations separately.
 It measures neither scanning nor process RSS. Exit `1` means a threshold was
 exceeded; `2` means invalid arguments or baseline. Keep `--count` and `--repeats`
-the same between runs. The default tolerance is 10% for each metric.
+the same between runs. Missing or different repeat counts invalidate the
+baseline. The default tolerance is 10% for each metric.
 
 ## Offline policy replay
 

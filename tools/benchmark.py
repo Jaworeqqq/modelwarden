@@ -49,12 +49,14 @@ def measure(count: int, repeats: int) -> dict[str, int | float]:
     return {"median_ms": median(samples) / 1_000_000, "peak_bytes": peak}
 
 
-def load_baseline(path: Path, count: int) -> dict[str, float]:
+def load_baseline(path: Path, count: int, repeats: int) -> dict[str, float]:
     data = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict) or data.get("workload") != WORKLOAD:
         raise ValueError("baseline must match workload and count")
     if type(data.get("count")) is not int or data["count"] != count:
         raise ValueError("baseline must match workload and count")
+    if type(data.get("repeats")) is not int or data["repeats"] != repeats:
+        raise ValueError("baseline must match repeats")
     for name in ("median_ms", "peak_bytes"):
         value = data.get(name)
         if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
@@ -79,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("thresholds require --baseline and finite non-negative percentages")
 
     try:
-        baseline = load_baseline(args.baseline, args.count) if args.baseline else None
+        baseline = load_baseline(args.baseline, args.count, args.repeats) if args.baseline else None
     except (OSError, ValueError, OverflowError) as exc:
         parser.error(f"baseline: {exc}")
 

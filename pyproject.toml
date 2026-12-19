@@ -45,6 +45,11 @@ packages = ["src/modelwarden"]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
 
+[tool.coverage.run]
+branch = true
+source = ["src/modelwarden"]
+relative_files = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

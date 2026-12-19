@@ -75,7 +75,9 @@ def test_invalid_arguments(args):
 
 @pytest.mark.parametrize("content", [
     "{", "[]", json.dumps({"workload": benchmark.WORKLOAD, "count": 1}),
-    json.dumps({"workload": benchmark.WORKLOAD, "count": 1000, "median_ms": 1, "peak_bytes": 0}),
+    json.dumps(dict(workload=benchmark.WORKLOAD, count=1000, median_ms=1, peak_bytes=1)),
+    json.dumps(dict(workload=benchmark.WORKLOAD, count=1000, repeats=3, median_ms=1, peak_bytes=1)),
+    json.dumps(dict(workload=benchmark.WORKLOAD, count=1000, repeats=5, median_ms=1, peak_bytes=0)),
 ])
 def test_invalid_baseline(content, tmp_path):
     baseline = tmp_path / "baseline.json"

@@ -5,6 +5,10 @@ cadence.
 
 ## Unreleased
 
+- Reject unknown top-level replay fields consistently with the v1 schema.
+  Legacy inputs containing only `model` and `responses` remain supported.
+- Added offline branch coverage reporting and a release checklist. Rendering
+  benchmarks now require matching repeat counts as well as workload and size.
 - Documented the evaluation v1 JSON contract and added optional execution
   metadata for runtime, revision, quantization, context size and elapsed time.
   Package and release checks validate both installed distributions against it.

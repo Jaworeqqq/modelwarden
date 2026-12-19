@@ -37,6 +37,9 @@ def test_evaluation_contract(tmp_path, capsys):
         else:
             assert main(command) == expected
             output = capsys.readouterr().out
+        if expected == 2:
+            assert not output
+            return None
         document = json.loads(output)
         contract.validate(document)
         return document
@@ -47,9 +50,17 @@ def test_evaluation_contract(tmp_path, capsys):
     assert run(1, "compare", sample, candidate, "--profile", profile)["after"] == score
     assert len(run(0, "history", sample, candidate)) == 2
     assert run(0, "report", candidate)["replay_sha256"] == score["replay_sha256"]
+    legacy = {"model": "old", "responses": {}}
+    contract.validate(legacy)
+    candidate.write_text(json.dumps(legacy), encoding="utf-8")
+    assert run(1, "evaluate", candidate)["source"] == "unspecified"
+    for invalid in (dict(data, schema_version=2), dict(data, execution={"duration_ms": -1}),
+                    dict(data, responses={"unknown": {}}), dict(data, soruce="mock"),
+                    dict(score, responses={})):
+        assert not contract.is_valid(invalid)
+        candidate.write_text(json.dumps(invalid), encoding="utf-8")
+        run(2, "evaluate", candidate)
     for invalid in (dict(score, total=99), dict(score, replay_sha256="bad"),
                     dict(score, outcomes={}), dict(score, raw_text="unexpected"),
-                    dict(score, responses={}),
-                    dict(data, schema_version=2), dict(data, execution={"duration_ms": -1}),
-                    dict(data, responses={"unknown": {}})):
+                    dict(score, execution={"duration_ms": -1})):
         assert not contract.is_valid(invalid)

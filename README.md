@@ -199,7 +199,8 @@ The [evaluation v1 schema](docs/evaluation-v1.schema.json) covers replay inputs,
 single scores, multi-run histories and comparisons. Select the corresponding
 `$defs` entry (`replay`, `score`, `history` or `comparison`) when validating a
 specific document type. Single-run history returns a score. Older replays without
-`schema_version` default to `1`. The schema checks document structure; the scorer
+`schema_version` default to `1`. Unknown top-level fields are rejected. The
+schema checks document structure; the scorer
 checks duplicate keys, computes outcomes and enforces profile limits.
 
 Optional fields at the top level of a replay:
@@ -549,6 +550,22 @@ What the suite covers:
   ```
 
 ## Roadmap
+
+The next target is **0.6: stabilization**. Use the [release checklist](docs/release.md)
+to verify a candidate. These are planned milestones, not published versions:
+
+| Target | Deliverable | Acceptance check |
+| --- | --- | --- |
+| 0.6 | Replay compatibility, coverage and benchmark baselines | Both installed formats pass the v1 contract on the candidate revision |
+| 0.7 | Dataset registry, custom offline records and category scores | Stable IDs, deterministic scores and explicit missing-case counts |
+| 0.8 | SQLite history and baseline selection | Migrations preserve scores without retaining response text |
+| 0.9 | Local read-only dashboard | Trace a regression to a case and run without an external service |
+| 0.10 | Evidence bundles and control mappings | Each conclusion references evidence or is explicitly unmeasured |
+| 0.11 | Python API, JUnit and CI integrations | CLI and library agree on fixture outcomes |
+| 0.12 | Streaming evaluation and recovery | Bounded memory and atomic output under interruption |
+| 1.0 | Stable contracts and upgrade documentation | Clean installation and migration rehearsed on supported platforms |
+
+### Component progress
 
 - [x] Import policy for pickle globals and Keras references: an allowlist, extendable with `--allow`
 - [x] GGUF: header bounds and Jinja chat templates (template injection in llama-cpp-python, CVE-2024-34359)

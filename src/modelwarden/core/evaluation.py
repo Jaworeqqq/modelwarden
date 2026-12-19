@@ -109,6 +109,8 @@ def evaluate(raw: str) -> dict:
     saved = json.loads(raw.removeprefix("\ufeff"), object_pairs_hook=_unique)
     if not isinstance(saved, dict):
         raise ValueError("expected a replay object")
+    if saved.keys() - {"schema_version", "dataset", "model", "source", "execution", "responses"}:
+        raise ValueError("unknown replay field")
     version = saved.get("schema_version", 1)
     if type(version) is not int or version != 1:
         raise ValueError("unsupported replay schema_version")
