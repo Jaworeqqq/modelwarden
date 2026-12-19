@@ -27,6 +27,10 @@ systems you are authorised to test.
 
 ## Features
 
+- **Installation checks:** `modelwarden doctor` reports Python and package versions,
+  scanner and rule counts, and whether the optional RAG dependency is discoverable.
+  Use `modelwarden doctor --json` for automation. The check runs offline, does not
+  load the optional backend and returns `2` for a failed required check.
 - **Coverage:** `modelwarden rules` lists **75 rules**. See [supported formats](#what-it-checks)
   and the [rule catalogue](docs/rules.md) for scope and measurements.
 - **Automation:** choose [versioned JSON](docs/report-v1.schema.json) for integrations
@@ -422,9 +426,14 @@ ruff check .
 
 The suite builds malicious samples from raw opcodes at test time, so no malicious
 binary is ever committed. It runs with `pickle.load`, `pickle.loads` and
-`pickle.Unpickler` replaced by tripwires. CI runs exactly these two commands and
-installs only `pytest` and `ruff` — deliberately not the project, so an import of
-anything third-party fails in public on the commit that added it.
+`pickle.Unpickler` replaced by tripwires. The Ubuntu and Windows test matrix
+installs only `pytest` and `ruff` on Python 3.12 through 3.14. Separate jobs
+validate JSON and SARIF 2.1.0 reports and test wheel and source installations
+in clean environments on Python 3.12 and 3.14.
+
+To measure JSON rendering from a checkout, run `python tools/benchmark.py --json`.
+The [contributor guide](CONTRIBUTING.md) explains how to compare runs and how
+to opt into local Qwen checks. Neither is required to use the CLI.
 
 What the suite covers:
 

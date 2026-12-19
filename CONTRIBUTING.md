@@ -19,10 +19,27 @@ features such as FIFOs or missing Windows symlink privileges. Use `pytest -q -rs
 to see the reasons. Before publication, a fresh environment installs the wheel
 offline and checks dependencies, module help and the CLI version against the tag.
 
+## Report benchmark
+
+From a checkout, capture a baseline before changing the renderer, then compare
+on the same machine and interpreter with a similar system load:
+
+```bash
+python tools/benchmark.py --json > before.json
+python tools/benchmark.py --baseline before.json --time-pct 15 --peak-pct 10
+```
+
+In Windows PowerShell 5.1 use `python tools/benchmark.py --json | Set-Content -Encoding utf8 before.json`
+to avoid UTF-16 output. The default workload warms up once, times five renders
+of 1,000 synthetic findings, then measures peak Python allocations separately.
+It measures neither scanning nor process RSS. Exit `1` means a threshold was
+exceeded; `2` means invalid arguments or baseline. Keep `--count` and `--repeats`
+the same between runs. The default tolerance is 10% for each metric.
+
 ## Local Qwen check
 
 The default test suite uses a stub for generation settings and synthetic strings
-for strict JSON validation. To also check three synthetic records against an
+for strict JSON validation. To also check six synthetic records against an
 already installed `qwen3.5:9b`, start Ollama on `127.0.0.1:11434` (WSL works
 with localhost forwarding). From the repository root in PowerShell:
 
@@ -40,12 +57,22 @@ The `client` cases use ModelWarden's OpenAI-compatible client. The separate
 Select one with `-k native_no_thinking` or `-k client`. Both request at most
 2,048 tokens. The API also changes, so this is not a controlled timing benchmark.
 
-Record the model ID, runtime version and token budget with results. For each API report
-completed responses out of three, then valid JSON labels and correct labels.
+Set `MODELWARDEN_QWEN_MODEL` to an exact installed model name to override the
+default. Use a local-only Ollama server (`OLLAMA_NO_CLOUD=1`). The JUnit report
+records the model name, digest, Ollama version, temperature, seed and token limit.
+For each API report completed responses out of six, then valid JSON labels and correct labels.
 Timeouts and truncation are incomplete attempts, not incorrect labels.
-The test requires all three to finish and match. These checks cover output shape,
+The test requires all six to finish and match. These checks cover output shape,
 answers grounded in a record and requested generation limits. They do not
 certify OWASP Top 10 compliance or measure server-side resource enforcement.
+
+## SARIF validation
+
+The schema job downloads a pinned SARIF 2.1.0 schema before testing. To repeat
+locally, install `jsonschema[format-nongpl]>=4.18` in the test environment,
+use the download URL in the [CI workflow](.github/workflows/ci.yml), then set
+`SARIF_SCHEMA_PATH` to the downloaded file and run `pytest -q tests/test_sarif_schema.py`.
+The tests verify the digest and resolve references offline.
 
 ## JSON reports
 
