@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Added opt-in SQLite score history with `evaluate --save-db` and `runs` for
+  named baselines, regression timelines, score export and preview-first pruning.
+  Execution metadata can include whole-run input and output token counts.
 - Added `datasets list`, `datasets validate` and `datasets export`, with a
   500-case multilingual fixture and custom JSON or JSONL color records.
 - Added opt-in [v2 replay scoring](docs/evaluation-v2.schema.json) with dataset

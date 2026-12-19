@@ -99,8 +99,8 @@ def _execution(value: object) -> dict:
         if key in ("runtime", "model_revision", "quantization"):
             if not isinstance(item, str) or not item.strip() or len(item) > 128:
                 raise ValueError(f"execution.{key} must be a nonblank string up to 128 characters")
-        elif key in ("duration_ms", "context_tokens"):
-            minimum = 0 if key == "duration_ms" else 1
+        elif key in ("duration_ms", "context_tokens", "input_tokens", "output_tokens"):
+            minimum = 1 if key == "context_tokens" else 0
             if type(item) is not int or item < minimum:
                 raise ValueError(f"execution.{key} must be an integer >= {minimum}")
         else:
@@ -243,6 +243,11 @@ def compare(before: dict, after: dict, *, dataset: Dataset | None = None) -> dic
     if before.get("source") not in _SOURCES or before["source"] != after.get("source"):
         raise ValueError("expected matching sources")
     case_ids = _expected(dataset).keys()
+    return outcome_changes(before, after, case_ids)
+
+
+def outcome_changes(before: dict, after: dict, case_ids) -> dict:
+    """Compare correctness after the caller has verified dataset and source identity."""
 
     def correct_ids(report: dict) -> set[str]:
         outcomes = report.get("outcomes")

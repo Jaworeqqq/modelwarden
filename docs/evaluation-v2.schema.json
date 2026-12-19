@@ -19,6 +19,8 @@
         "model_revision": {"$ref": "#/$defs/label"},
         "quantization": {"$ref": "#/$defs/label"},
         "duration_ms": {"type": "integer", "minimum": 0},
+        "input_tokens": {"type": "integer", "minimum": 0},
+        "output_tokens": {"type": "integer", "minimum": 0},
         "context_tokens": {"type": "integer", "minimum": 1}
       }
     },

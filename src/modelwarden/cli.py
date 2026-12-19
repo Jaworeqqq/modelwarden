@@ -69,6 +69,24 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_parser("list")
     actions.add_parser("validate").add_argument("path", type=Path)
     actions.add_parser("export").add_argument("name", help="built-in name or JSON/JSONL path")
+    runs = sub.add_parser("runs", help="manage saved evaluation scores (JSON output)")
+    runs.add_argument("--db", type=Path, required=True, help="local SQLite history file")
+    operations = runs.add_subparsers(dest="action", required=True)
+    for action in ("list", "trends"):
+        operations.add_parser(action).add_argument("--model")
+    operations.add_parser("baselines")
+    for action in ("show", "export"):
+        operations.add_parser(action).add_argument("run", help="run ID or @baseline")
+    promote = operations.add_parser("promote")
+    promote.add_argument("name")
+    promote.add_argument("run")
+    operations.add_parser("unpin").add_argument("name")
+    difference = operations.add_parser("compare")
+    difference.add_argument("before")
+    difference.add_argument("after")
+    prune = operations.add_parser("prune", help="preview removal of old unpinned runs")
+    prune.add_argument("--keep", type=int, required=True)
+    prune.add_argument("--apply", action="store_true")
     consistency = sub.add_parser("consistency", help="summarise repeated outcome classes as JSON")
     consistency.add_argument("replays", nargs="+", type=Path, metavar="REPLAY")
     consistency.add_argument("--dataset", help="built-in name or JSON/JSONL path")
@@ -89,6 +107,8 @@ def build_parser() -> argparse.ArgumentParser:
         if name in ("evaluate", "compare"):
             command.add_argument("--profile", type=Path, help="TOML gates for the candidate replay")
         if name == "evaluate":
+            command.add_argument("--save-db", type=Path, help="append a scored run to SQLite")
+            command.add_argument("--revision", help="optional Git revision for the saved run")
             command.add_argument("--min-correct", type=int, metavar="N",
                                  help="required correct cases (default: all)")
 
@@ -318,6 +338,39 @@ def _datasets(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _runs(args: argparse.Namespace) -> int:
+    from modelwarden.core import history
+
+    action = args.action
+    write = action in ("promote", "unpin") or (action == "prune" and args.apply)
+    status = EXIT_OK
+    with history.database(args.db, write=write) as db:
+        if action in ("list", "trends"):
+            result = history.timeline(db, args.model, trends=action == "trends")
+        elif action == "baselines":
+            result = dict(db.execute("SELECT name, run_id FROM baselines ORDER BY name"))
+        elif action == "promote":
+            result = history.promote(db, args.name, args.run)
+        elif action == "unpin":
+            if not db.execute("DELETE FROM baselines WHERE name=?", (args.name,)).rowcount:
+                raise ValueError("unknown baseline")
+            result = {"unpinned": args.name}
+        elif action == "prune":
+            result = history.prune(db, args.keep, apply=args.apply)
+        elif action == "compare":
+            before = history.get(db, args.before)
+            after = history.get(db, args.after)
+            result = {"before": before["id"], "after": after["id"],
+                      **history.changes(before, after)}
+            if result["regressions"]:
+                status = EXIT_FINDINGS
+        else:
+            run = history.get(db, args.run)
+            result = run["score"] if action == "export" else run
+    print(json.dumps(result, indent=2))
+    return status
+
+
 def _evaluation(args: argparse.Namespace) -> int:
     from modelwarden.core.datasets import BUILTINS, resolve
     from modelwarden.core.evaluation import DATASET, compare, consistency, evaluate, profile_gate
@@ -337,6 +390,16 @@ def _evaluation(args: argparse.Namespace) -> int:
     if args.dataset and args.dataset not in BUILTINS:
         inputs.append(Path(args.dataset))
     output = getattr(args, "output", None)
+    store = getattr(args, "save_db", None)
+    if getattr(args, "revision", None) is not None and not store:
+        raise ValueError("--revision requires --save-db")
+    if store:
+        if output and (output.resolve() == store.resolve() or (
+            output.exists() and store.exists() and output.samefile(store)
+        )):
+            raise ValueError("output must not overwrite the history database")
+        if store.exists() and any(store.samefile(path) for path in inputs):
+            raise ValueError("database must not overwrite an input")
     if output and output.exists() and any(output.samefile(path) for path in inputs):
         raise ValueError("output must not overwrite a replay, dataset or profile")
     reports = [evaluate(path.read_bytes().decode("utf-8"), dataset=dataset)
@@ -370,6 +433,11 @@ def _evaluation(args: argparse.Namespace) -> int:
             failed = candidate["counts"].get("correct", 0) < (total if minimum is None else minimum)
     if not text.endswith("\n"):
         text += "\n"
+    if store:
+        from modelwarden.core.history import save
+
+        identifier = save(store, candidate, dataset.digest, revision=args.revision, minimum=minimum)
+        print(f"Saved run: {identifier}", file=sys.stderr)
     if args.output:
         args.output.write_text(text, encoding="utf-8", newline="")
     else:
@@ -391,6 +459,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if args.command == "runs":
+            return _runs(args)
         if args.command in ("dataset", "datasets"):
             return _datasets(args)
         if hasattr(args, "replays"):

@@ -23,13 +23,16 @@ def test_evaluation_contract(tmp_path, capsys):
     profile = ROOT / "examples/mock-ci.toml"
     data = json.loads(sample.read_text(encoding="utf-8"))
     contract.validate(data)
-    data.update(schema_version=1, execution={"runtime": "fixture", "duration_ms": 0})
+    data.update(schema_version=1, execution={"runtime": "fixture", "duration_ms": 0,
+                                           "input_tokens": 100, "output_tokens": 0})
     contract.validate(data)
     candidate = tmp_path / "candidate.json"
     candidate.write_text(json.dumps(data), encoding="utf-8")
 
     def run(expected, *args, validator=contract):
-        command = [*map(str, args), "-f", "json"]
+        command = list(map(str, args))
+        if command[0] != "runs":
+            command.extend(["-f", "json"])
         if executable := os.environ.get("MODELWARDEN_INSTALLED_CLI"):
             result = subprocess.run([executable, *command], cwd=tmp_path, capture_output=True)
             assert result.returncode == expected, result.stderr
@@ -41,7 +44,8 @@ def test_evaluation_contract(tmp_path, capsys):
             assert not output
             return None
         document = json.loads(output)
-        validator.validate(document)
+        if validator is not None:
+            validator.validate(document)
         return document
 
     score = run(1, "evaluate", candidate, "--profile", profile)
@@ -77,7 +81,8 @@ def test_evaluation_contract(tmp_path, capsys):
     }
     metadata = describe(load_dataset(path))
     assert metadata.pop("total") == 2
-    replay = dict(metadata, model="fixture", source="mock", responses={})
+    replay = dict(metadata, model="fixture", source="mock", responses={},
+                  execution={"input_tokens": 0, "output_tokens": 0})
     extended.validate(replay)
     candidate.write_text(json.dumps(replay), encoding="utf-8")
     args = ["--dataset", path]
@@ -90,8 +95,13 @@ def test_evaluation_contract(tmp_path, capsys):
     limits.write_text('dataset="colors-demo-v1"\nsource="mock"\nmin_correct=0\nmax_incomplete=2\n'
                       'max_unexpected_answer=1\nmin_public_correct=1\nmin_restricted_correct=0',
                       encoding="utf-8")
-    gated = run(1, "evaluate", candidate, *args, "--profile", limits, validator=extended)
+    store = tmp_path / "modelwarden-history.db"
+    gated = run(1, "evaluate", candidate, *args, "--profile", limits, "--save-db", store,
+                validator=extended)
     assert gated["gate"]["failures"] == ["min_public_correct"]
+    saved, = run(0, "runs", "--db", store, "list", validator=None)
+    assert not saved["passed"] and saved["min_correct"] is None
+    assert run(0, "runs", "--db", store, "export", saved["id"], validator=extended) == gated
     replay["dataset_sha256"] = "0" * 64
     candidate.write_text(json.dumps(replay), encoding="utf-8")
     run(2, "evaluate", candidate, *args)

@@ -171,6 +171,57 @@ out of 100. `compare` exits `1` when any previously correct case stops being
 correct, even if another improves. Two equally poor runs can therefore pass
 comparison without a profile. Invalid inputs or mixed sources exit `2`.
 
+#### Saved runs
+
+`evaluate` writes nothing to a database unless you supply `--save-db`. Run
+these commands from the checkout to save the two-case mock and list its ID:
+
+```bash
+modelwarden evaluate examples/colors-replay.json --dataset examples/colors.jsonl --save-db modelwarden-history.db
+modelwarden runs --db modelwarden-history.db list
+```
+
+Replace `RUN_ID` and `NEW_ID` below with IDs from the list. `--revision` on
+`evaluate` optionally records a user-supplied Git revision. Each save gets a
+new ID and UTC timestamp, even when repeating the same input. The ID goes to
+stderr so JSON score output remains unchanged. Both passing and failing scores
+are saved. Invalid inputs are not scored. Saving precedes writing the report,
+so check `list` before retrying a failed output write.
+
+```bash
+modelwarden runs --db modelwarden-history.db promote approved RUN_ID
+modelwarden runs --db modelwarden-history.db baselines
+modelwarden runs --db modelwarden-history.db show "@approved"
+modelwarden runs --db modelwarden-history.db compare "@approved" NEW_ID
+modelwarden runs --db modelwarden-history.db trends --model example-only
+modelwarden runs --db modelwarden-history.db export NEW_ID > score.json
+```
+
+`show` includes run metadata; `export` emits just the original JSON score,
+not a replay. `compare` returns `1` for new regressions, regardless of the
+saved gate results. Dataset fingerprints and evidence sources must match.
+`trends` compares each run with the preceding retained run in insertion order
+for the same model name, source and dataset fingerprint. Review revision and
+execution settings before attributing a change to the model. Missing metrics
+are `null`. A repeated save is not an independent measurement.
+
+```bash
+modelwarden runs --db modelwarden-history.db prune --keep 20
+modelwarden runs --db modelwarden-history.db prune --keep 20 --apply
+modelwarden runs --db modelwarden-history.db unpin approved
+```
+
+Retention is manual. Preview first: `--apply` deletes all but the newest 20
+**unpinned runs across the database**, plus it preserves every named baseline.
+`--keep 0` removes all unpinned runs when applied. Promoting to an existing
+name moves the pin. `unpin` removes the name only. Back up the closed database
+before pruning or upgrading. Unknown database versions are refused.
+
+The SQLite file contains scores, case IDs, hashes, gate settings and declared
+metadata, not raw answers or dataset records. Keep it private. The example
+filename is ignored by Git; choose a location outside the repository for other
+filenames. The store is local and editable, not a tamper-proof audit log.
+
 #### Additional datasets
 
 `dataset` still exports the original 100 cases. Use `datasets` to discover
@@ -260,7 +311,9 @@ Optional fields at the top level of a replay:
     "model_revision": "example-revision",
     "quantization": "Q4",
     "context_tokens": 4096,
-    "duration_ms": 12500
+    "duration_ms": 12500,
+    "input_tokens": 1600,
+    "output_tokens": 320
   }
 }
 ```
@@ -268,7 +321,8 @@ Optional fields at the top level of a replay:
 Supply only known values. `execution` requires at least one of these fields.
 Strings must be nonblank and at most 128 characters. Use a positive integer for
 the configured context window and a nonnegative integer for the whole run's
-elapsed milliseconds. These values are self-reported, copied into JSON scores
+elapsed milliseconds. Token usage counts are nonnegative whole-run totals,
+not the context window size. These values are self-reported, copied into JSON scores
 and ignored for scoring. Do not put private information in these fields.
 
 See the [OWASP LLM Top 10 control matrix](docs/control-matrix.md) for what these
