@@ -69,12 +69,26 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_parser("list")
     actions.add_parser("validate").add_argument("path", type=Path)
     actions.add_parser("export").add_argument("name", help="built-in name or JSON/JSONL path")
+    breakdown = actions.add_parser("breakdown", help="summarize one replay by known groups")
+    breakdown.add_argument("replay", type=Path)
+    breakdown.add_argument("--dataset", help="built-in name or JSON/JSONL path")
     review = sub.add_parser("review", help="review two offline replays under one policy (JSON)")
     review.add_argument("before", type=Path)
     review.add_argument("after", type=Path)
     review.add_argument("--profile", type=Path, required=True, help="TOML policy for the candidate")
     review.add_argument("--dataset", help="built-in name or JSON/JSONL path")
     review.add_argument("-o", "--output", type=Path)
+    packs = sub.add_parser("packs", help="validate or review offline application decision logs")
+    pack_actions = packs.add_subparsers(dest="action", required=True)
+    validate = pack_actions.add_parser("validate", help="check a pack and optional observations")
+    validate.add_argument("pack", type=Path)
+    validate.add_argument("logs", nargs="*", type=Path, metavar="LOG")
+    validate.add_argument("--holdout", type=Path, help="reject shared families with another pack")
+    check = pack_actions.add_parser("review", help="compare two decision logs against one pack")
+    check.add_argument("pack", type=Path)
+    check.add_argument("before", type=Path)
+    check.add_argument("after", type=Path)
+    check.add_argument("-o", "--output", type=Path)
     stream = sub.add_parser("stream", help="summarise ordered JSONL cases and responses offline")
     stream.add_argument("replay", type=Path)
     stream.add_argument("--dataset", required=True, type=Path)
@@ -354,6 +368,11 @@ def _datasets(args: argparse.Namespace) -> int:
         result = [describe(builtin(name)) for name in BUILTINS]
     elif args.action == "validate":
         result = describe(load_dataset(args.path))
+    elif args.action == "breakdown":
+        from modelwarden.sdk import breakdown
+
+        dataset = DATASET if args.dataset is None else args.dataset
+        result = breakdown(args.replay.read_bytes().decode(), dataset=dataset)
     else:
         result = resolve(args.name).document()
     print(json.dumps(result, indent=2))
@@ -407,6 +426,32 @@ def _write_review(document: dict, output: Path | None, inputs: list[Path]) -> in
     else:
         print(json.dumps(document, indent=2))
     return EXIT_OK if document["status"] == "PASS" else EXIT_FINDINGS
+
+
+def _packs(args: argparse.Namespace) -> int:
+    from modelwarden.core import control_packs
+    from modelwarden.sdk import review_pack
+
+    raw = args.pack.read_text(encoding="utf-8-sig")
+    if args.action == "validate":
+        pack = control_packs.load(raw)
+        description = pack.describe()
+        if args.holdout:
+            holdout = control_packs.load(args.holdout.read_text(encoding="utf-8-sig"))
+            families = {case.family for case in pack.cases}
+            if not families.isdisjoint(case.family for case in holdout.cases):
+                raise ValueError("holdout shares a scenario family with this pack")
+            description["holdout_sha256"] = holdout.digest
+        logs = []
+        for path in args.logs:
+            log = control_packs.observations(pack, path.read_text(encoding="utf-8-sig"))
+            logs.append({"source": log.source, "observations_sha256": log.digest,
+                         "submitted": len(log.rows)})
+        print(json.dumps({**description, "logs": logs}, indent=2))
+        return EXIT_OK
+    document = review_pack(args.before.read_text(encoding="utf-8-sig"),
+                           args.after.read_text(encoding="utf-8-sig"), pack=raw)
+    return _write_review(document, args.output, [args.pack, args.before, args.after])
 
 
 def _review(args: argparse.Namespace) -> int:
@@ -517,6 +562,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if args.command == "packs":
+            return _packs(args)
         if args.command == "review":
             return _review(args)
         if args.command == "stream":

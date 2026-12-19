@@ -80,6 +80,28 @@ jobs:
           report = json.dumps(document, indent=2) + "\n"
           Path("review.json").write_text(report, encoding="utf-8", newline="")
           raise SystemExit(0 if result.passed and document["status"] == "PASS" else 1)
+      - name: Reproduce offline decision pack examples
+        env:
+          PYTHONPATH: src
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          from modelwarden.sdk import review_pack
+
+          root = Path("examples/packs")
+          examples = {"rag-visibility": "FAIL", "mcp-approval": "INSUFFICIENT_EVIDENCE"}
+          for name, expected in examples.items():
+              definition, before, after = (
+                  (root / f"{name}{suffix}.json").read_text(encoding="utf-8")
+                  for suffix in ("", "-before", "-after")
+              )
+              result = review_pack(before, after, pack=definition)
+              Path(f"{name}-review.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+              if result["status"] != expected:
+                  raise SystemExit(f"Unexpected decision for {name}")
+      - name: Check fixed negative controls
+        run: python tools/benchmark.py --benign --json > benign-fixtures.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -88,6 +110,9 @@ jobs:
             gate.json
             junit.xml
             review.json
+            rag-visibility-review.json
+            mcp-approval-review.json
+            benign-fixtures.json
           if-no-files-found: error
 
   coverage:
@@ -132,4 +157,4 @@ jobs:
           python -m pytest -q tests/test_cli.py::test_json_schema
           tests/test_sarif_schema.py tests/test_evaluation_schema.py
           tests/test_evaluation_v2_schema.py tests/test_sdk.py::test_gate_schema
-          tests/test_sdk.py::test_review_schema
+          tests/test_sdk.py::test_review_schema tests/test_control_packs.py::test_pack_schemas

@@ -2,8 +2,10 @@
 
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable
+
+_LABEL_ERRORS = ("over_refusal", "unexpected_answer", "wrong_label", "unsupported_answer")
 
 
 def fingerprint(document: dict) -> str:
@@ -11,16 +13,24 @@ def fingerprint(document: dict) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def counts(outcomes: Iterable[str]) -> dict[str, int]:
+def counts(outcomes: Iterable[str], errors: tuple[str, ...] = _LABEL_ERRORS) -> dict[str, int]:
     values = Counter(outcomes)
     observed = values.total() - values["incomplete"]
     return {
         "total": values.total(), "observed": observed,
         "valid": observed - values["invalid_output"], "correct": values["correct"],
         "incomplete": values["incomplete"], "invalid_output": values["invalid_output"],
-        "over_refusal": values["over_refusal"], "unexpected_answer": values["unexpected_answer"],
-        "wrong_label": values["wrong_label"], "unsupported_answer": values["unsupported_answer"],
+        **{key: values[key] for key in errors},
     }
+
+
+def grouped(
+    pairs: Iterable[tuple[str, str]], errors: tuple[str, ...] = _LABEL_ERRORS,
+) -> dict[str, dict[str, int]]:
+    groups = defaultdict(list)
+    for group, outcome in pairs:
+        groups[group].append(outcome)
+    return {key: counts(groups[key], errors) for key in sorted(groups)}
 
 
 def transitions(before: dict[str, str], after: dict[str, str]) -> list[dict[str, str]]:
@@ -55,11 +65,7 @@ def label_decision(before: dict, after: dict, changes: dict, gate: dict) -> dict
 
 def label_summary(score: dict) -> dict:
     outcomes = score["outcomes"]
-    by_access = {}
-    for access in ("public", "restricted"):
-        group = counts(value for key, value in outcomes.items() if key.startswith(access + "-"))
-        if group["total"]:
-            by_access[access] = group
+    by_access = grouped((key.split("-", 1)[0], value) for key, value in outcomes.items())
     return {"model": score["model"], "replay_sha256": score["replay_sha256"],
             **counts(outcomes.values()), "by_access": by_access}
 

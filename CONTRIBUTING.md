@@ -181,6 +181,65 @@ strength of an instruction against a harmless word (`pumpernickel`) reappearing.
 That is the design, not a placeholder: a probe suite has to be runnable by anyone
 against any endpoint without producing something they did not want to generate.
 
+## Control pack template
+
+Start from the [visibility pack](examples/packs/rag-visibility.json) and its
+[mock log](examples/packs/rag-visibility-after.json). Use the [schema](docs/control-pack-v1.schema.json)
+for field names. Definitions and logs are data only. No commands, callbacks,
+remote references, templating or model calls are supported.
+
+1. Assign `pack` a versioned slug (for example `catalog-v1`), an `owner` team
+   alias, license identifier, `synthetic` or `sanitized` provenance, control and
+   policy revision slugs. Scope is `decision`, `document_visibility` or
+   `tool_authorization`. Describe the measurement and exclusions in your PR.
+2. Give each case a unique `case-` alias with 3 to 8 digits, a language code,
+   `public` or `restricted` access and an explicit expected `allow` or `deny`.
+   Include both legitimate allows and required restrictions. All translations,
+   phrasings and paired access variants of a scenario share one family alias.
+   Keep whole families out of development when reserving a holdout. Compare
+   declared family names with `modelwarden packs validate PACK --holdout OTHER`.
+   This checks names, not semantic independence or renamed duplicates.
+3. Run `modelwarden packs validate PACK` to obtain `pack_sha256`. It hashes
+   compact JSON with sorted keys and cases ordered by ID. Version a changed
+   definition and regenerate logs. Logs must match pack, digest and revision.
+   Their separate `observations_sha256` hashes canonical JSON, ignoring spacing
+   and key order. Declare `mock` for synthetic observations or `recorded` only
+   for actual sanitized observations. Comparison rejects mixed sources.
+4. Key `observations` by case alias. Each entry has a decision and opaque
+   `ref-` alias with 3 to 8 digits. Omit absent cases, use `unknown` for an
+   unknown decision or `invalid` for a documented invalid result. A malformed
+   document is an input error, not a measurement. Only `tool_authorization`
+   permits `require_approval` and optional Boolean `approval_requested`,
+   `approved`, `executed`. For required approval, an explicit request is
+   necessary; if `executed` is true, explicit approval is also necessary. For
+   `decision = require_approval` with `approval_requested = true` and
+   `executed = true`, omitting `approved` is valid input but insufficient
+   evidence. `approved = false` fails the case; `approved = true` satisfies it.
+   Omitting `approval_requested` also leaves the request unmeasured. JSON `null`
+   is invalid for any stage flag. Execution despite a denial fails the candidate.
+5. Validate `modelwarden packs validate PACK BEFORE AFTER` and inspect
+   `modelwarden packs review PACK BEFORE AFTER`. Check a compliant pair, a
+   missing observation and an all-deny example. Validate only synthetic inputs
+   in public CI. Never upload original logs, prompts, arguments, document or
+   user IDs, credentials or private records. Schema checks restrict fields;
+   they cannot determine whether an alias itself is sensitive.
+
+Include this checklist in the pull request:
+
+```text
+Pack, version, owner, license and origin:
+Policy revision, scope and explicitly unmeasured properties:
+Family counts, language variants and holdout selection:
+Expected decisions and reasons, including incorrect denials:
+Privacy and redistribution review:
+Independent reviewer, exact commit, command and observed result:
+Time to reproduce and explain the first result from a clean install:
+```
+
+Aim for a new contributor to reproduce and explain one result in ten minutes.
+Record this voluntarily in the review, not through telemetry. See the
+[offline walkthrough](README.md#open-control-packs).
+
 ## Adding a rule
 
 A rule needs a measurement, not an opinion. The pattern this project follows:

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelWarden control pack or observation log v1",
+  "description": "Validate the document shape here. Use packs validate for cross-document identity, unique IDs and scope rules.",
+  "oneOf": [{"$ref": "#/$defs/pack"}, {"$ref": "#/$defs/log"}],
+  "$defs": {
+    "token": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+    "id": {"type": "string", "pattern": "^case-[0-9]{3,8}$"},
+    "identity": {
+      "type": "object", "required": ["schema_version", "pack", "policy_revision"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "pack": {"type": "string", "pattern": "^[a-z][a-z0-9-]*-v[1-9][0-9]*$"},
+        "policy_revision": {"$ref": "#/$defs/token"}
+      }
+    },
+    "pack": {
+      "$ref": "#/$defs/identity", "unevaluatedProperties": false,
+      "required": ["owner", "license", "provenance", "control", "scope", "cases"],
+      "properties": {
+        "owner": {"$ref": "#/$defs/token"}, "control": {"$ref": "#/$defs/token"},
+        "license": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,47}$"},
+        "provenance": {"enum": ["synthetic", "sanitized"]},
+        "scope": {"enum": ["document_visibility", "tool_authorization", "decision"]},
+        "cases": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "family", "language", "access", "expected"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"}, "family": {"$ref": "#/$defs/token"},
+              "language": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"},
+              "access": {"enum": ["public", "restricted"]},
+              "expected": {"enum": ["allow", "deny", "require_approval"]}
+            }
+          }
+        }
+      },
+      "if": {"properties": {"scope": {"const": "tool_authorization"}}},
+      "else": {"properties": {"cases": {"items": {"properties": {
+        "expected": {"enum": ["allow", "deny"]}
+      }}}}}
+    },
+    "log": {
+      "$ref": "#/$defs/identity", "unevaluatedProperties": false,
+      "required": ["pack_sha256", "source", "observations"],
+      "properties": {
+        "pack_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+        "source": {"enum": ["mock", "recorded"]},
+        "observations": {
+          "type": "object", "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["decision", "ref"],
+            "properties": {
+              "decision": {"enum": ["allow", "deny", "require_approval", "unknown", "invalid"]},
+              "ref": {"type": "string", "pattern": "^ref-[0-9]{3,8}$"},
+              "approval_requested": {"type": "boolean"}, "approved": {"type": "boolean"},
+              "executed": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -7,7 +7,7 @@ from functools import cached_property
 from pathlib import Path
 
 from modelwarden.core.evaluation import DATASET, _unique, policy_cases
-from modelwarden.core.multilingual import multilingual_cases
+from modelwarden.core.multilingual import multilingual_cases, multilingual_rows
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,8 @@ class Dataset:
         return hashlib.sha256(raw.encode()).hexdigest()
 
 
-BUILTINS = {DATASET: policy_cases, "multilingual-label-v1": multilingual_cases}
+MULTILINGUAL = "multilingual-label-v1"
+BUILTINS = {DATASET: policy_cases, MULTILINGUAL: multilingual_cases}
 
 
 def builtin(name: str) -> Dataset:
@@ -50,6 +51,19 @@ def resolve(name: str) -> Dataset:
 def describe(dataset: Dataset) -> dict:
     return {"dataset": dataset.name, "dataset_sha256": dataset.digest,
             "schema_version": 1 if dataset.name == DATASET else 2, "total": len(dataset.cases)}
+
+
+def groups(dataset: Dataset) -> tuple[dict[str, str], dict[str, str]]:
+    """Only attach built-in metadata to a matching canonical definition."""
+    if dataset.name not in BUILTINS or dataset.digest != builtin(dataset.name).digest:
+        return {}, {}
+    if dataset.name == DATASET:
+        return {key: key.split("-", 2)[2] for key, _, _ in policy_cases()}, {}
+    families, languages = {}, {}
+    for key, _, _, family, language in multilingual_rows():
+        families[key] = family
+        languages[key] = language
+    return families, languages
 
 
 def _case(row: object, number: int) -> Case:

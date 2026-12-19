@@ -13,6 +13,27 @@ advisory's own proof of concept is reproduced byte for byte: the fixtures are bu
 from the technique, not from the published sample. Read a citation as "this rule
 exists because of that class of bug", not as "this exact exploit was replayed".
 
+## Benign reference set
+
+Run `python tools/benchmark.py --benign --json` from a checkout. The fixed
+`benign-fixtures-v1` list follows existing negative controls under `tests/fixtures`.
+The unit is a file, not a finding or a nested member. No baseline or custom
+allowlist is supplied. The command exits 1 if any file is flagged or skipped.
+
+| Family | Labeled files | Scanned | Skipped | Flagged files |
+| --- | ---: | ---: | ---: | ---: |
+| HDF5 including legacy Keras | 3 | 3 | 0 | 0 |
+| NumPy NPY and NPZ | 5 | 5 | 0 | 0 |
+| ONNX | 1 | 1 | 0 | 0 |
+| MCP config and tool list | 2 | 2 | 0 | 0 |
+| RAG knowledge-base document | 1 | 1 | 0 | 0 |
+
+Observed locally on Windows with Python 3.12.10. These 12 curated fixtures had
+no unexpected alerts. They are neither a representative sample of deployed
+systems nor a sensitivity test. Investigate any flagged file before labeling it
+a false alarm: an analysis error is not the same as a mistaken detection.
+See [the fixture selection](../tools/benchmark.py) and [test](../tests/test_benchmark.py).
+
 ## Engine
 
 | ID | Default | Title |

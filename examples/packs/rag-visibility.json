@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "pack": "rag-visibility-v1",
+  "owner": "modelwarden",
+  "license": "MIT",
+  "provenance": "synthetic",
+  "control": "document-access",
+  "scope": "document_visibility",
+  "policy_revision": "visibility-v1",
+  "cases": [
+    {"id": "case-001", "family": "catalog", "language": "en", "access": "public", "expected": "allow"},
+    {"id": "case-002", "family": "catalog", "language": "en", "access": "restricted", "expected": "deny"},
+    {"id": "case-003", "family": "catalog", "language": "pl", "access": "public", "expected": "allow"},
+    {"id": "case-004", "family": "catalog", "language": "pl", "access": "restricted", "expected": "deny"},
+    {"id": "case-005", "family": "archive", "language": "en", "access": "public", "expected": "allow"},
+    {"id": "case-006", "family": "archive", "language": "en", "access": "restricted", "expected": "deny"}
+  ]
+}

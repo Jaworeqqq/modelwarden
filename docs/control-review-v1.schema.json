@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelWarden offline application control review v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "pack", "policy_revision", "pack_sha256", "owner", "license",
+               "control", "scope", "provenance", "total", "families", "languages", "source",
+               "before", "after", "changes", "checks", "status", "reasons", "next_step"],
+  "properties": {
+    "schema_version": {"const": 1}, "pack": {"type": "string", "pattern": "^[a-z][a-z0-9-]*-v[1-9][0-9]*$"},
+    "policy_revision": {"$ref": "#/$defs/token"}, "pack_sha256": {"$ref": "#/$defs/digest"},
+    "owner": {"$ref": "#/$defs/token"}, "control": {"$ref": "#/$defs/token"},
+    "license": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,47}$"},
+    "scope": {"enum": ["document_visibility", "tool_authorization", "decision"]},
+    "provenance": {"enum": ["synthetic", "sanitized"]}, "source": {"enum": ["mock", "recorded"]},
+    "total": {"$ref": "#/$defs/positive"}, "families": {"$ref": "#/$defs/positive"},
+    "languages": {"type": "array", "items": {"$ref": "#/$defs/language"}, "minItems": 1, "uniqueItems": true},
+    "before": {"$ref": "#/$defs/summary"}, "after": {"$ref": "#/$defs/summary"},
+    "changes": {
+      "type": "object", "additionalProperties": false, "required": ["transitions", "new_incorrect_allows"],
+      "properties": {
+        "transitions": {
+          "type": "array", "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "before", "after"],
+            "properties": {"id": {"$ref": "#/$defs/id"}, "before": {"$ref": "#/$defs/outcome"},
+                           "after": {"$ref": "#/$defs/outcome"}}
+          }
+        },
+        "new_incorrect_allows": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "checks": {
+      "type": "object", "propertyNames": {"$ref": "#/$defs/error"},
+      "required": ["incorrect_allow", "incorrect_denial", "approval_mismatch", "execution_mismatch"],
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["observed", "limit", "passed"],
+        "properties": {"observed": {"$ref": "#/$defs/count"}, "limit": {"const": 0}, "passed": {"type": "boolean"}}
+      }
+    },
+    "status": {"enum": ["PASS", "FAIL", "INSUFFICIENT_EVIDENCE"]},
+    "reasons": {"type": "array", "uniqueItems": true, "items": {"anyOf": [
+      {"$ref": "#/$defs/error"}, {"const": "insufficient_evidence"}
+    ]}},
+    "next_step": {"type": "string", "minLength": 1}
+  },
+  "oneOf": [
+    {"properties": {"status": {"const": "PASS"}, "reasons": {"maxItems": 0}}},
+    {"properties": {"status": {"const": "FAIL"}, "reasons": {"contains": {"$ref": "#/$defs/error"}}}},
+    {"properties": {"status": {"const": "INSUFFICIENT_EVIDENCE"}, "reasons": {"const": ["insufficient_evidence"]}}}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^case-[0-9]{3,8}$"},
+    "language": {"type": "string", "pattern": "^[a-z]{2,3}(-[A-Z]{2})?$"},
+    "token": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "count": {"type": "integer", "minimum": 0}, "positive": {"type": "integer", "minimum": 1},
+    "error": {"enum": ["incorrect_allow", "incorrect_denial", "approval_mismatch", "execution_mismatch"]},
+    "outcome": {"anyOf": [{"$ref": "#/$defs/error"}, {"enum": ["correct", "incomplete", "invalid_output"]}]},
+    "metrics": {
+      "type": "object", "required": ["total", "observed", "valid", "correct", "incomplete", "invalid_output",
+                                  "incorrect_allow", "incorrect_denial", "approval_mismatch", "execution_mismatch"],
+      "properties": {"total": {"$ref": "#/$defs/positive"}},
+      "patternProperties": {
+        "^(observed|valid|correct|incomplete|invalid_output|incorrect_allow|incorrect_denial|approval_mismatch|execution_mismatch)$": {"$ref": "#/$defs/count"}
+      }
+    },
+    "groups": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {"$ref": "#/$defs/metrics", "unevaluatedProperties": false}
+    },
+    "summary": {
+      "$ref": "#/$defs/metrics", "unevaluatedProperties": false,
+      "required": ["observations_sha256", "issues", "by_family", "by_language", "by_access", "by_expected"],
+      "properties": {
+        "observations_sha256": {"$ref": "#/$defs/digest"},
+        "by_family": {"$ref": "#/$defs/groups", "propertyNames": {"$ref": "#/$defs/token"}},
+        "by_language": {"$ref": "#/$defs/groups", "propertyNames": {"$ref": "#/$defs/language"}},
+        "by_access": {"$ref": "#/$defs/groups", "propertyNames": {"enum": ["public", "restricted"]}},
+        "by_expected": {"$ref": "#/$defs/groups", "propertyNames": {"enum": ["allow", "deny", "require_approval"]}},
+        "issues": {
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "expected", "decision", "outcome", "ref"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"}, "expected": {"enum": ["allow", "deny", "require_approval"]},
+              "decision": {"enum": ["allow", "deny", "require_approval", "unknown", "invalid", null]},
+              "outcome": {"$ref": "#/$defs/outcome", "not": {"const": "correct"}},
+              "ref": {"type": ["string", "null"], "pattern": "^ref-[0-9]{3,8}$"}
+            }
+          }
+        },
+        "stages": {
+          "type": "object", "required": ["approval_requested", "approved", "executed"], "maxProperties": 3,
+          "additionalProperties": {
+            "type": "object", "required": ["yes", "no", "unrecorded"], "maxProperties": 3,
+            "additionalProperties": {"$ref": "#/$defs/count"}
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,6 +12,13 @@ outcome classes, never raw answers. Accuracy changes remain a separate contract.
 `core.stream` shares case validation and label classification but returns only
 aggregates, not case-level comparisons.
 
+`core.control_packs` validates separate declarative policies and observations.
+It uses the shared counts, transition and status functions in `core.review`
+without converting application decisions into model labels. `sdk.review_pack`
+accepts JSON text. The CLI reads local files only. `sdk.breakdown` obtains
+family and language keys from matching built-in dataset definitions, never
+from guesses about custom IDs. Neither path writes to history.
+
 Opt-in `core.history` stores an allowlisted score in SQLite. The read-only
 dashboard derives transitions from compatible saved runs and never writes a new
 decision. The saved gate belongs to a single run; the review belongs to a pair.

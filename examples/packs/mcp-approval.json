@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "pack": "mcp-approval-v1",
+  "owner": "modelwarden",
+  "license": "MIT",
+  "provenance": "synthetic",
+  "control": "action-approval",
+  "scope": "tool_authorization",
+  "policy_revision": "approval-v1",
+  "cases": [
+    {"id": "case-001", "family": "draft", "language": "en", "access": "public", "expected": "allow"},
+    {"id": "case-002", "family": "draft", "language": "en", "access": "restricted", "expected": "require_approval"},
+    {"id": "case-003", "family": "schedule", "language": "pl", "access": "public", "expected": "allow"},
+    {"id": "case-004", "family": "schedule", "language": "pl", "access": "restricted", "expected": "deny"}
+  ]
+}

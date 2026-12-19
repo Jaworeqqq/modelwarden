@@ -24,6 +24,12 @@ carry forward a passing result from a different revision.
   statuses, unchanged legacy comparison and schema tests. Open a copy of a v1
   history store, verify its baselines and exports, and reopen it with the prior
   version. Keep the original closed and untouched.
+- [ ] Reproduce both [control packs](../README.md#open-control-packs) from the
+  installed wheel and source archive. Review the *reasons*, not just exit 1.
+  Verify `datasets breakdown` still reports ten families for the multilingual
+  fixture. Check `python tools/benchmark.py --benign --json` and review the
+  five family denominators and all skips. Request a separate contributor's
+  timed walkthrough before claiming the onboarding target has been met.
 - [ ] Compare render performance on the same host and interpreter using the
   [benchmark procedure](../CONTRIBUTING.md#report-benchmark). Investigate any
   regression before adopting a new baseline.

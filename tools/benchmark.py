@@ -1,4 +1,4 @@
-"""Benchmark JSON rendering or ordered JSONL evaluation on synthetic data."""
+"""Benchmark JSON rendering, ordered JSONL evaluation or a fixed benign fixture set."""
 from __future__ import annotations
 
 import argparse
@@ -15,12 +15,44 @@ from time import perf_counter_ns
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from modelwarden.core import stream
-from modelwarden.core.engine import ScanResult
+from modelwarden.core.engine import ScanResult, scan_paths
 from modelwarden.core.findings import Finding, Location, Rule, Severity
 from modelwarden.reporters import json_report
 
 WORKLOAD = "synthetic-json-v1"
 STREAM = "synthetic-stream-v1"
+BENIGN = {
+    "hdf5": ("plain-v0.h5", "plain-v3.h5", "keras-plain.h5"),
+    "npy": ("float32.npy", "fortran.npy", "structured.npy", "arrays.npz", "arrays-compressed.npz"),
+    "onnx": ("clean.onnx",),
+    "mcp": ("benign-config.json", "benign-tools.json"),
+    "rag": ("benign-doc.md",),
+}
+
+
+def benign_results() -> dict:
+    """Count flagged files, not findings, in the repository's labeled negative controls."""
+    from modelwarden.scanners.rag.corpus import scan_file
+
+    fixtures = Path(__file__).resolve().parents[1] / "tests/fixtures"
+    families = {}
+    for family, names in BENIGN.items():
+        flagged, skipped = [], []
+        for name in names:
+            path = fixtures / family / name
+            if family == "rag":
+                findings = list(scan_file(path, name))
+            else:
+                result = scan_paths([path])
+                if result.skipped:
+                    skipped.append(name)
+                    continue
+                findings = result.findings
+            if findings:
+                flagged.append(name)
+        families[family] = {"total": len(names), "scanned": len(names) - len(skipped),
+                            "skipped": skipped, "flagged": flagged}
+    return families
 
 
 def measure(count: int, repeats: int) -> dict[str, int | float]:
@@ -100,14 +132,34 @@ def load_baseline(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stream", action="store_true", help="measure offline JSONL scoring")
-    parser.add_argument("--count", type=int, default=1000, help="items (default: 1000)")
-    parser.add_argument("--repeats", type=int, default=5, help="timed runs (default: 5)")
-    parser.add_argument("--json", action="store_true", help="print baseline-compatible JSON")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--stream", action="store_true", help="measure offline JSONL scoring")
+    modes.add_argument("--benign", action="store_true", help="check fixed negative controls")
+    parser.add_argument("--count", type=int, help="items (default: 1000)")
+    parser.add_argument("--repeats", type=int, help="timed runs (default: 5)")
+    parser.add_argument("--json", action="store_true", help="print machine-readable JSON")
     parser.add_argument("--baseline", type=Path, help="compare with a previous JSON result")
     parser.add_argument("--time-pct", type=float, help="allowed time increase (default: 10%%)")
     parser.add_argument("--peak-pct", type=float, help="allowed peak increase (default: 10%%)")
     args = parser.parse_args(argv)
+    if args.benign:
+        if any(value is not None for value in (
+            args.count, args.repeats, args.baseline, args.time_pct, args.peak_pct,
+        )):
+            parser.error("--benign uses a fixed fixture set without timing options")
+        try:
+            families = benign_results()
+        except OSError as exc:
+            parser.error(str(exc))
+        if args.json:
+            print(json.dumps({"workload": "benign-fixtures-v1", "families": families}))
+        else:
+            for family, row in families.items():
+                print(f"{family}: {row['scanned']}/{row['total']} scanned, "
+                      f"{len(row['skipped'])} skipped, {len(row['flagged'])} flagged")
+        return int(any(row["flagged"] or row["skipped"] for row in families.values()))
+    args.count = 1000 if args.count is None else args.count
+    args.repeats = 5 if args.repeats is None else args.repeats
     if args.count < 1 or args.repeats < 1:
         parser.error("count and repeats must be positive")
     limits = {"median_ms": args.time_pct, "peak_bytes": args.peak_pct}

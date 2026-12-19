@@ -6,7 +6,7 @@ from xml.etree import ElementTree
 from modelwarden.core import datasets, evaluation
 from modelwarden.core import review as policy
 
-__all__ = ["Evaluation", "evaluate", "review"]
+__all__ = ["Evaluation", "breakdown", "evaluate", "review", "review_pack"]
 
 
 @dataclass(frozen=True)
@@ -64,6 +64,30 @@ def review(
         "before": left, "after": right, "changes": changes, "checks": candidate.gate["checks"],
         **policy.label_decision(left, right, changes, candidate.gate),
     }
+
+
+def breakdown(replay: str, *, dataset: str | Path = evaluation.DATASET) -> dict:
+    """Summarize a replay by access, and by family/language where independently defined."""
+    selected = datasets.resolve(str(dataset))
+    score = evaluation.evaluate(replay, dataset=selected)
+    families, languages = datasets.groups(selected)
+    outcomes = score["outcomes"]
+    return {
+        "schema_version": 1, "scope": "label_breakdown", "source": score["source"],
+        "dataset": selected.name, "dataset_sha256": selected.digest, **policy.label_summary(score),
+        "families": len(set(families.values())) if families else None,
+        "by_family": policy.grouped((value, outcomes[key]) for key, value in families.items()),
+        "by_language": policy.grouped((value, outcomes[key]) for key, value in languages.items()),
+    }
+
+
+def review_pack(before: str, after: str, *, pack: str) -> dict:
+    """Review two local decision logs against a data-only control pack (all JSON text)."""
+    from modelwarden.core import control_packs
+
+    definition = control_packs.load(pack)
+    return control_packs.compare(definition, control_packs.observations(definition, before),
+                                 control_packs.observations(definition, after))
 
 
 def _evaluate(

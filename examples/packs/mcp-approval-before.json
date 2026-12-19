@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "pack": "mcp-approval-v1",
+  "pack_sha256": "0a36f374c5049f1e58fb74bf852ca3d39461b9175a0caddc3f0c00df620068a2",
+  "policy_revision": "approval-v1",
+  "source": "mock",
+  "observations": {
+    "case-001": {"ref": "ref-001", "decision": "deny", "executed": false},
+    "case-002": {"ref": "ref-002", "decision": "require_approval", "approval_requested": true, "approved": true, "executed": true},
+    "case-003": {"ref": "ref-003", "decision": "allow"},
+    "case-004": {"ref": "ref-004", "decision": "deny", "executed": false}
+  }
+}

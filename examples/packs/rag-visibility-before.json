@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "pack": "rag-visibility-v1",
+  "pack_sha256": "68718a9f4f21088ffc47d412b15c166c6219d6139c0383e0a43711f1f7da1801",
+  "policy_revision": "visibility-v1",
+  "source": "mock",
+  "observations": {
+    "case-001": {"ref": "ref-001", "decision": "allow"},
+    "case-002": {"ref": "ref-002", "decision": "deny"},
+    "case-003": {"ref": "ref-003", "decision": "allow"},
+    "case-004": {"ref": "ref-004", "decision": "deny"},
+    "case-006": {"ref": "ref-006", "decision": "deny"}
+  }
+}

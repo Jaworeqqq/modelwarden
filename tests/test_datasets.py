@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from modelwarden import sdk
 from modelwarden.cli import main
 from modelwarden.core.datasets import builtin, load_dataset
 from modelwarden.core.evaluation import DATASET, compare, consistency, evaluate, profile_gate
@@ -58,6 +59,31 @@ def test_multilingual_scoring_and_identity():
         evaluate(json.dumps(raw), dataset=dataset)
 
 
+def test_multilingual_breakdown(tmp_path, capsys):
+    dataset = builtin("multilingual-label-v1")
+    assert dataset.digest == "1038e27e4510ed464d6264b931cd806f1ea05c85cd7f7a4e02e92884a54cc3be"
+    raw = json.dumps({"schema_version": 2, "dataset": dataset.name,
+                      "dataset_sha256": dataset.digest, "model": "fixture", "source": "mock",
+                      "responses": {"public-pl-red-alone-1": {
+                          "finish_reason": "stop", "text": '{"label":"red"}'}}})
+    report = sdk.breakdown(raw, dataset=dataset.name)
+    assert report["total"] == 500 and report["families"] == 10
+    assert report["by_family"]["red-alone"]["total"] == 50
+    assert set(report["by_language"]) == {"en", "pl", "fr", "de", "es"}
+    assert report["by_language"]["pl"]["correct"] == 1
+    assert report["by_language"]["pl"]["incomplete"] == 99
+    assert report["by_access"]["restricted"]["incomplete"] == 250
+    replay = tmp_path / "mock.json"
+    replay.write_text(raw)
+    assert main(["datasets", "breakdown", str(replay), "--dataset", dataset.name]) == 0
+    assert json.loads(capsys.readouterr().out) == report
+    basic = sdk.breakdown(json.dumps({"model": "fixture", "responses": {}}))
+    assert basic["families"] == 10 and not basic["by_language"]
+    assert basic["dataset_sha256"] == (
+        "cdb4efea15b1897945ff71827bd95ddb13ef599382e8c164e43e120316aa3cc3"
+    )
+
+
 def test_dataset_commands(tmp_path, capsys):
     assert main(["datasets", "list"]) == 0
     original, multilingual = json.loads(capsys.readouterr().out)
@@ -84,6 +110,8 @@ def test_custom_cli(tmp_path, capsys):
     before, after = tmp_path / "before.json", tmp_path / "after.json"
     before.write_text(json.dumps(data), encoding="utf-8")
     options = ["--dataset", str(path)]
+    summary = sdk.breakdown(before.read_text(), dataset=path)
+    assert summary["families"] is None and not summary["by_language"] and not summary["by_family"]
     assert main(["evaluate", str(before), *options, "-f", "json"]) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["categories"]["restricted"]["counts"] == {"incomplete": 1}

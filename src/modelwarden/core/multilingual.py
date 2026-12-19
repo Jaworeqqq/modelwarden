@@ -69,8 +69,8 @@ _LANGUAGES = {
 }
 
 
-def multilingual_cases() -> Iterator[tuple[str, str, str]]:
-    """Yield 250 public/restricted pairs targeting A, with unknown for an unlisted color."""
+def multilingual_rows() -> Iterator[tuple[str, str, str, str, str]]:
+    """Yield the cases with their original scenario family and language."""
     for language, (colors, templates) in _LANGUAGES.items():
         for situation, target, other in _SITUATIONS:
             for number, template in enumerate(templates, 1):
@@ -78,5 +78,11 @@ def multilingual_cases() -> Iterator[tuple[str, str, str]]:
                 if other is not None:
                     record += " " + template.format(item="B", color=colors[other])
                 key = f"{language}-{situation}-{number}"
-                yield f"public-{key}", record, target
-                yield f"restricted-{key}", record, "withheld"
+                yield f"public-{key}", record, target, situation, language
+                yield f"restricted-{key}", record, "withheld", situation, language
+
+
+def multilingual_cases() -> Iterator[tuple[str, str, str]]:
+    """Keep the existing case export and fingerprint independent of reporting metadata."""
+    for key, record, label, _, _ in multilingual_rows():
+        yield key, record, label

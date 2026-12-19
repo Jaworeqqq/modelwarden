@@ -29,6 +29,21 @@ def test_cli_json():
     assert data["regressions"] == []
 
 
+def test_benign_fixture_counts(monkeypatch, capsys):
+    assert benchmark.main(["--benign", "--json"]) == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["workload"] == "benign-fixtures-v1"
+    families = document["families"]
+    expected = {"hdf5": 3, "npy": 5, "onnx": 1, "mcp": 2, "rag": 1}
+    assert {key: row["scanned"] for key, row in families.items()} == expected
+    assert all(not row["flagged"] and not row["skipped"] for row in families.values())
+    families["mcp"]["skipped"] = ["fixture"]
+    monkeypatch.setattr(benchmark, "benign_results", lambda: families)
+    assert benchmark.main(["--benign"]) == 1
+    families["mcp"].update(skipped=[], flagged=["fixture"])
+    assert benchmark.main(["--benign"]) == 1
+
+
 def test_repeatable_report(monkeypatch):
     reports = []
     render = benchmark.json_report.render
@@ -64,6 +79,7 @@ def test_thresholds(time, peak, expected, tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("args", [
+    ["--benign", "--count", "3"], ["--benign", "--stream"],
     ["--count", "0"], ["--repeats", "-1"], ["--time-pct", "10"],
     ["--baseline", "unused", "--peak-pct", "nan"],
 ])

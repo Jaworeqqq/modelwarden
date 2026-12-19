@@ -5,6 +5,11 @@ cadence.
 
 ## Unreleased
 
+- Added data-only `packs validate`, `packs review` and `sdk.review_pack` with
+  mock document visibility and tool approval examples, explicit stage evidence
+  and family holdout checks. `datasets breakdown` and `sdk.breakdown` show known
+  groups without changing dataset fingerprints. `tools/benchmark.py --benign`
+  reports skips and flagged files on a fixed negative-control set.
 - Added `review` and `modelwarden.sdk.review` for offline policy transitions,
   with separate `FAIL` and `INSUFFICIENT_EVIDENCE` results. The dashboard now
   distinguishes saved gates from comparisons and shows per-access coverage.

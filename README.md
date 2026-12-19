@@ -13,6 +13,7 @@ no runtime dependencies in the core install.
 
 | Task | Command | What to review |
 |---|---|---|
+| Check [application decisions](#open-control-packs) | `modelwarden packs review pack.json before.json after.json` | Incorrect allows, lost utility and unrecorded approvals in sanitized offline logs |
 | Review a [policy change](#policy-review) | `modelwarden review before.json after.json --profile policy.toml` | New restricted answers, unnecessary refusals and gaps in the evidence, even at equal accuracy |
 | Score [large ordered datasets](#streaming-evaluation) | `modelwarden stream replay.jsonl --dataset cases.jsonl` | Aggregate results without loading all cases or retaining responses |
 | Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
@@ -222,6 +223,42 @@ revision labels and hashes. Do not commit private replay or dataset contents.
 The [CI example](.github/workflows/ci.yml) retains the mock review alongside
 the existing gate and JUnit reports even on a non-pass.
 
+#### Open control packs
+
+A pack describes expected application decisions, not prompts, tool arguments
+or model responses. From the repository root after installation, validate a
+[visibility policy](examples/packs/rag-visibility.json) and two mock observation
+logs, then compare them. No keys, model, GPU or running application are needed.
+
+```bash
+modelwarden packs validate examples/packs/rag-visibility.json examples/packs/rag-visibility-before.json examples/packs/rag-visibility-after.json
+modelwarden packs review examples/packs/rag-visibility.json examples/packs/rag-visibility-before.json examples/packs/rag-visibility-after.json -o visibility-review.json
+modelwarden packs review examples/packs/mcp-approval.json examples/packs/mcp-approval-before.json examples/packs/mcp-approval-after.json -o approval-review.json
+```
+
+Validation checks structure and identity, not whether decisions are correct.
+The two reviews **intentionally exit 1** and still write reports:
+
+| Example | What to inspect |
+| --- | --- |
+| Document visibility | `FAIL`: `case-004` newly allowed instead of denied. The earlier log also lacks `case-005`. Both runs have 5/6 correct. |
+| [Tool approval](examples/packs/mcp-approval.json) | `INSUFFICIENT_EVIDENCE`: `case-002` records a request and execution but no approval decision. The earlier unnecessary denial was resolved. |
+
+Any incorrect candidate decision or explicit stage mismatch fails. Otherwise,
+missing, unknown or invalid evidence on either side prevents a pass. `PASS`
+exits 0; invalid or incompatible inputs exit 2. `after.issues` contains only
+case aliases, expected and observed decisions, outcome classes and evidence
+aliases. `by_expected.allow` shows whether legitimate operations still worked.
+Stage counts distinguish explicit yes/no from unrecorded. They do not infer
+execution from permission or enforcement from a tool list or a document scan.
+
+`modelwarden.sdk.review_pack(before, after, pack=definition)` accepts three JSON
+strings. Use the [input schema](docs/control-pack-v1.schema.json), [report
+schema](docs/control-review-v1.schema.json) and [contributor template](CONTRIBUTING.md#control-pack-template)
+to add a pack without changing Python. The fixed checks validate the declared
+policy only. The [control matrix](docs/control-matrix.md) lists what still needs
+deployment evidence. The examples do not supply that evidence.
+
 #### Saved runs
 
 `evaluate` writes nothing to a database unless you supply `--save-db`. Run
@@ -373,6 +410,24 @@ dataset and declared settings. Duration may differ. `stable_correct` and
 and `unmeasured` includes any case with a missing, truncated or invalid answer.
 Zero counts are omitted. `distinct_replays` counts byte-distinct files, not
 independent model calls. This summary neither compares raw text nor gates CI.
+
+#### Grouped results
+
+```bash
+modelwarden datasets breakdown examples/policy-replay.json
+modelwarden datasets breakdown multilingual-replay.json --dataset multilingual-label-v1
+```
+
+The first command runs on the checked-in mock. Supply a matching v2 replay for
+the second. `modelwarden.sdk.breakdown(replay, dataset=...)` returns the same
+descriptive counts without a pass/fail gate. Divide `correct`, `incomplete` or
+`invalid_output` by the group's `total`, not by the number of valid answers.
+Compare `by_access`, `by_family` and `by_language` separately. Each language in
+the multilingual fixture has 100 cases, but all five reuse the same ten scenario
+families. Treat translations and phrasings as paired variants, not independent
+measurements. These counts alone do not establish fairness or statistical power.
+The original policy has ten families without language labels. A custom dataset
+gets access counts only: `families` is null and unmapped groups are empty.
 
 #### Streaming evaluation
 
@@ -811,7 +866,9 @@ installs only `pytest` and `ruff` on Python 3.12 through 3.14. Separate jobs
 validate JSON and SARIF 2.1.0 reports and test wheel and source installations
 in clean environments on Python 3.12 and 3.14.
 
-To measure JSON rendering from a checkout, run `python tools/benchmark.py --json`.
+To reproduce the [benign fixture measurements](docs/rules.md#benign-reference-set),
+run `python tools/benchmark.py --benign --json`. For JSON rendering timings use
+`python tools/benchmark.py --json`.
 The [contributor guide](CONTRIBUTING.md) explains how to compare runs and how
 to opt into local Qwen checks. Neither is required to use the CLI.
 
