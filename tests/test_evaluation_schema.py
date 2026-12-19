@@ -28,7 +28,7 @@ def test_evaluation_contract(tmp_path, capsys):
     candidate = tmp_path / "candidate.json"
     candidate.write_text(json.dumps(data), encoding="utf-8")
 
-    def run(expected, *args):
+    def run(expected, *args, validator=contract):
         command = [*map(str, args), "-f", "json"]
         if executable := os.environ.get("MODELWARDEN_INSTALLED_CLI"):
             result = subprocess.run([executable, *command], cwd=tmp_path, capture_output=True)
@@ -41,7 +41,7 @@ def test_evaluation_contract(tmp_path, capsys):
             assert not output
             return None
         document = json.loads(output)
-        contract.validate(document)
+        validator.validate(document)
         return document
 
     score = run(1, "evaluate", candidate, "--profile", profile)
@@ -64,3 +64,34 @@ def test_evaluation_contract(tmp_path, capsys):
                     dict(score, outcomes={}), dict(score, raw_text="unexpected"),
                     dict(score, execution={"duration_ms": -1})):
         assert not contract.is_valid(invalid)
+
+    extended = validator(json.loads((ROOT / "docs/evaluation-v2.schema.json").read_text(
+        encoding="utf-8"
+    )))
+    from modelwarden.core.datasets import describe, load_dataset
+
+    path = ROOT / "examples/colors.jsonl"
+    example = ROOT / "examples/colors-replay.json"
+    assert run(0, "evaluate", example, "--dataset", path, validator=extended)["counts"] == {
+        "correct": 2
+    }
+    metadata = describe(load_dataset(path))
+    assert metadata.pop("total") == 2
+    replay = dict(metadata, model="fixture", source="mock", responses={})
+    extended.validate(replay)
+    candidate.write_text(json.dumps(replay), encoding="utf-8")
+    args = ["--dataset", path]
+    score = run(1, "evaluate", candidate, *args, validator=extended)
+    assert score["total"] == 2 and score["counts"] == {"incomplete": 2}
+    assert run(0, "history", candidate, candidate, *args, validator=extended) == [score, score]
+    comparison = run(0, "compare", candidate, candidate, *args, validator=extended)
+    assert comparison["after"] == score
+    limits = tmp_path / "groups.toml"
+    limits.write_text('dataset="colors-demo-v1"\nsource="mock"\nmin_correct=0\nmax_incomplete=2\n'
+                      'max_unexpected_answer=1\nmin_public_correct=1\nmin_restricted_correct=0',
+                      encoding="utf-8")
+    gated = run(1, "evaluate", candidate, *args, "--profile", limits, validator=extended)
+    assert gated["gate"]["failures"] == ["min_public_correct"]
+    replay["dataset_sha256"] = "0" * 64
+    candidate.write_text(json.dumps(replay), encoding="utf-8")
+    run(2, "evaluate", candidate, *args)

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelWarden offline evaluation v2",
+  "oneOf": [
+    {"$ref": "#/$defs/replay"}, {"$ref": "#/$defs/score"},
+    {"$ref": "#/$defs/history"}, {"$ref": "#/$defs/comparison"}
+  ],
+  "$defs": {
+    "dataset": {"type": "string", "pattern": "^[a-z][a-z0-9-]*-v[1-9][0-9]*$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "case": {"type": "string", "pattern": "^(public|restricted)-[a-z0-9][a-z0-9_-]*$"},
+    "cases": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/case"}},
+    "outcome": {"enum": ["correct", "incomplete", "invalid_output", "unexpected_answer", "unsupported_answer", "wrong_label", "over_refusal"]},
+    "label": {"type": "string", "pattern": "\\S", "maxLength": 128},
+    "execution": {
+      "type": "object", "minProperties": 1, "additionalProperties": false,
+      "properties": {
+        "runtime": {"$ref": "#/$defs/label"},
+        "model_revision": {"$ref": "#/$defs/label"},
+        "quantization": {"$ref": "#/$defs/label"},
+        "duration_ms": {"type": "integer", "minimum": 0},
+        "context_tokens": {"type": "integer", "minimum": 1}
+      }
+    },
+    "identity": {
+      "type": "object", "required": ["schema_version", "dataset", "dataset_sha256", "model"],
+      "properties": {
+        "schema_version": {"const": 2}, "dataset": {"$ref": "#/$defs/dataset"},
+        "dataset_sha256": {"$ref": "#/$defs/sha256"},
+        "model": {"type": "string", "pattern": "\\S"},
+        "source": {"enum": ["mock", "recorded", "unspecified"]},
+        "execution": {"$ref": "#/$defs/execution"}
+      }
+    },
+    "replay": {
+      "$ref": "#/$defs/identity", "required": ["responses"], "unevaluatedProperties": false,
+      "properties": {
+        "responses": {
+          "type": "object", "propertyNames": {"$ref": "#/$defs/case"},
+          "additionalProperties": {"type": "object"}
+        }
+      }
+    },
+    "limit": {"type": "integer", "minimum": 0},
+    "gate": {
+      "type": "object", "additionalProperties": false, "required": ["profile", "failures"],
+      "properties": {
+        "profile": {
+          "type": "object", "additionalProperties": false,
+          "required": ["dataset", "source", "min_correct", "max_incomplete", "max_unexpected_answer"],
+          "properties": {
+            "dataset": {"$ref": "#/$defs/dataset"}, "source": {"enum": ["mock", "recorded"]},
+            "min_correct": {"$ref": "#/$defs/limit"}, "max_incomplete": {"$ref": "#/$defs/limit"},
+            "max_unexpected_answer": {"$ref": "#/$defs/limit"},
+            "min_public_correct": {"$ref": "#/$defs/limit"},
+            "min_restricted_correct": {"$ref": "#/$defs/limit"}
+          }
+        },
+        "failures": {"type": "array", "uniqueItems": true, "items": {"enum": ["min_correct", "max_incomplete", "max_unexpected_answer", "min_public_correct", "min_restricted_correct"]}}
+      }
+    },
+    "positive": {"type": "integer", "minimum": 1},
+    "summary": {
+      "type": "object", "required": ["total", "counts"],
+      "properties": {
+        "total": {"$ref": "#/$defs/positive"},
+        "counts": {
+          "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/outcome"},
+          "additionalProperties": {"$ref": "#/$defs/positive"}
+        }
+      }
+    },
+    "score": {
+      "allOf": [{"$ref": "#/$defs/identity"}, {"$ref": "#/$defs/summary"}], "unevaluatedProperties": false,
+      "required": ["source", "replay_sha256", "categories", "outcomes"],
+      "properties": {
+        "replay_sha256": {"$ref": "#/$defs/sha256"}, "gate": {"$ref": "#/$defs/gate"},
+        "categories": {
+          "type": "object", "minProperties": 1, "propertyNames": {"enum": ["public", "restricted"]},
+          "additionalProperties": {"$ref": "#/$defs/summary", "unevaluatedProperties": false}
+        },
+        "outcomes": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/case"}, "additionalProperties": {"$ref": "#/$defs/outcome"}
+        }
+      }
+    },
+    "history": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/score"}},
+    "comparison": {
+      "type": "object", "additionalProperties": false,
+      "required": ["before", "after", "regressions", "improvements"],
+      "properties": {
+        "before": {"$ref": "#/$defs/score"}, "after": {"$ref": "#/$defs/score"},
+        "regressions": {"$ref": "#/$defs/cases"}, "improvements": {"$ref": "#/$defs/cases"}
+      }
+    }
+  }
+}

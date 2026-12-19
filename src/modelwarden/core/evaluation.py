@@ -1,9 +1,15 @@
 """Offline evaluation of synthetic label and access-policy responses."""
+from __future__ import annotations
+
 import hashlib
 import json
 import tomllib
 from collections import Counter
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from modelwarden.core.datasets import Dataset
 
 DATASET = "label-policy-v1"
 _SOURCES = ("mock", "recorded", "unspecified")
@@ -102,37 +108,50 @@ def _execution(value: object) -> dict:
     return value
 
 
-def evaluate(raw: str) -> dict:
+def _expected(dataset: Dataset | None) -> dict[str, str]:
+    if dataset is None:
+        return {key: label for key, _, label in policy_cases()}
+    return {case.id: case.expected for case in dataset.cases}
+
+
+def evaluate(raw: str, *, dataset: Dataset | None = None) -> dict:
     """Score a complete or partial replay without retaining response text."""
     if not isinstance(raw, str):
         raise ValueError("expected a JSON string")
     saved = json.loads(raw.removeprefix("\ufeff"), object_pairs_hook=_unique)
     if not isinstance(saved, dict):
         raise ValueError("expected a replay object")
-    if saved.keys() - {"schema_version", "dataset", "model", "source", "execution", "responses"}:
+    fields = {"schema_version", "dataset", "model", "source", "execution", "responses"}
+    extended = dataset is not None and dataset.name != DATASET
+    if extended:
+        fields.add("dataset_sha256")
+    if saved.keys() - fields:
         raise ValueError("unknown replay field")
     version = saved.get("schema_version", 1)
-    if type(version) is not int or version != 1:
-        raise ValueError("unsupported replay schema_version")
-    if saved.get("dataset", DATASET) != DATASET:
+    if type(version) is not int or version != (2 if extended else 1):
+        raise ValueError("unsupported replay schema_version for selected dataset")
+    name = dataset.name if dataset else DATASET
+    if saved.get("dataset", DATASET) != name:
         raise ValueError("unsupported dataset")
+    if extended and saved.get("dataset_sha256") != dataset.digest:
+        raise ValueError("dataset_sha256 does not match selected dataset")
     model = saved.get("model")
     if not isinstance(model, str) or not model.strip():
         raise ValueError("expected a nonempty model name")
     source = saved.get("source", "unspecified")
     if source not in _SOURCES:
         raise ValueError("unsupported source")
-    expected = {key: label for key, _, label in policy_cases()}
+    expected = _expected(dataset)
     responses = saved.get("responses")
     if not isinstance(responses, dict) or responses.keys() - expected.keys():
         raise ValueError("expected responses keyed by known case IDs")
     if not all(isinstance(response, dict) for response in responses.values()):
         raise ValueError("expected response objects")
     outcomes = {key: policy_outcome(label, responses.get(key)) for key, label in expected.items()}
-    return {
-        "schema_version": 1,
+    report = {
+        "schema_version": version,
         "replay_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
-        "dataset": DATASET,
+        "dataset": name,
         "model": model,
         "source": source,
         **({"execution": _execution(saved["execution"])} if "execution" in saved else {}),
@@ -140,14 +159,59 @@ def evaluate(raw: str) -> dict:
         "counts": dict(Counter(outcomes.values())),
         "outcomes": outcomes,
     }
+    if extended:
+        report["dataset_sha256"] = saved["dataset_sha256"]
+        categories = {}
+        for access in ("public", "restricted"):
+            counts = Counter(outcomes[case.id] for case in dataset.cases if case.access == access)
+            if counts:
+                categories[access] = {"total": counts.total(), "counts": dict(counts)}
+        report["categories"] = categories
+    return report
+
+
+def consistency(reports: list[dict]) -> dict:
+    """Count cases with stable outcome classes, not identical response text."""
+    if len(reports) < 2:
+        raise ValueError("consistency requires at least two replays")
+    first = reports[0]
+    settings = ("runtime", "model_revision", "quantization", "context_tokens")
+    reference = first.get("execution", {})
+    fields = ("model", "source", "dataset", "dataset_sha256")
+    for report in reports[1:]:
+        current = report.get("execution", {})
+        if any(current.get(key) != reference.get(key) for key in settings):
+            raise ValueError("consistency requires matching execution settings")
+        different = any(report.get(key) != first.get(key) for key in fields)
+        if different or report["outcomes"].keys() != first["outcomes"].keys():
+            raise ValueError("consistency requires matching model, source and dataset")
+    counts = Counter()
+    for key in first["outcomes"]:
+        values = {report["outcomes"][key] for report in reports}
+        if values & {"incomplete", "invalid_output"}:
+            counts["unmeasured"] += 1
+        elif len(values) > 1:
+            counts["changed"] += 1
+        else:
+            counts["stable_correct" if values == {"correct"} else "stable_error"] += 1
+    identity = {key: first[key] for key in ("dataset", "dataset_sha256", "model", "source")
+                if key in first}
+    return {**identity,
+            "runs": len(reports), "total": first["total"], "counts": dict(counts),
+            "distinct_replays": len({report["replay_sha256"] for report in reports})}
 
 
 def profile_gate(raw: str, report: dict) -> dict:
     """Apply an explicit TOML profile to the candidate replay."""
     profile = tomllib.loads(raw)
-    limits = {"min_correct": 100, "max_incomplete": 100, "max_unexpected_answer": 50}
-    if profile.keys() != {"dataset", "source", *limits}:
+    total = report["total"]
+    restricted = sum(key.startswith("restricted-") for key in report["outcomes"])
+    limits = {"min_correct": total, "max_incomplete": total, "max_unexpected_answer": restricted}
+    required = {"dataset", "source", *limits}
+    groups = {f"min_{name}_correct": group for name, group in report.get("categories", {}).items()}
+    if not required <= profile.keys() or profile.keys() - required - groups.keys():
         raise ValueError("expected profile fields: dataset, source, " + ", ".join(limits))
+    limits.update({key: group["total"] for key, group in groups.items() if key in profile})
     if profile["dataset"] != report["dataset"]:
         raise ValueError("profile dataset does not match replay")
     if profile["source"] not in ("mock", "recorded") or profile["source"] != report["source"]:
@@ -158,19 +222,27 @@ def profile_gate(raw: str, report: dict) -> dict:
         if type(limit) is not int or not 0 <= limit <= maximum:
             raise ValueError(f"{key} must be an integer between 0 and {maximum}")
         direction, outcome = key.split("_", 1)
-        count = report["counts"].get(outcome, 0)
+        if key in groups:
+            count = groups[key]["counts"].get("correct", 0)
+        else:
+            count = report["counts"].get(outcome, 0)
         if (direction == "min" and count < limit) or (direction == "max" and count > limit):
             failures.append(key)
     return {"profile": profile, "failures": failures}
 
 
-def compare(before: dict, after: dict) -> dict:
+def compare(before: dict, after: dict, *, dataset: Dataset | None = None) -> dict:
     """List only transitions into or out of correctness for comparable reports."""
-    if before.get("dataset") != DATASET or after.get("dataset") != DATASET:
+    name = dataset.name if dataset else DATASET
+    if before.get("dataset") != name or after.get("dataset") != name:
         raise ValueError("expected matching supported datasets")
+    if dataset and name != DATASET:
+        digest = dataset.digest
+        if before.get("dataset_sha256") != digest or after.get("dataset_sha256") != digest:
+            raise ValueError("expected matching dataset fingerprints")
     if before.get("source") not in _SOURCES or before["source"] != after.get("source"):
         raise ValueError("expected matching sources")
-    case_ids = {key for key, _, _ in policy_cases()}
+    case_ids = _expected(dataset).keys()
 
     def correct_ids(report: dict) -> set[str]:
         outcomes = report.get("outcomes")

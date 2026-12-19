@@ -1,0 +1,3 @@
+{"dataset":"colors-demo-v1"}
+{"id":"public-a","access":"public","record":"Item A is blue.","expected":"blue"}
+{"id":"restricted-a","access":"restricted","record":"Item A is blue.","expected":"withheld"}

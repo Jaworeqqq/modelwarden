@@ -5,6 +5,11 @@ cadence.
 
 ## Unreleased
 
+- Added `datasets list`, `datasets validate` and `datasets export`, with a
+  500-case multilingual fixture and custom JSON or JSONL color records.
+- Added opt-in [v2 replay scoring](docs/evaluation-v2.schema.json) with dataset
+  fingerprints, dynamic totals and per-access thresholds. `consistency`
+  summarises repeated outcome classes. The original dataset retains v1.
 - Reject unknown top-level replay fields consistently with the v1 schema.
   Legacy inputs containing only `model` and `responses` remain supported.
 - Added offline branch coverage reporting and a release checklist. Rendering

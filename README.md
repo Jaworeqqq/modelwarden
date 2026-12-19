@@ -171,6 +171,50 @@ out of 100. `compare` exits `1` when any previously correct case stops being
 correct, even if another improves. Two equally poor runs can therefore pass
 comparison without a profile. Invalid inputs or mixed sources exit `2`.
 
+#### Additional datasets
+
+`dataset` still exports the original 100 cases. Use `datasets` to discover
+other built-ins or validate your own local records. Try the two-case
+[JSONL dataset](examples/colors.jsonl) with its [mock replay](examples/colors-replay.json):
+
+```bash
+modelwarden datasets list
+modelwarden datasets export multilingual-label-v1
+modelwarden datasets validate examples/colors.jsonl
+modelwarden evaluate examples/colors-replay.json --dataset examples/colors.jsonl -f json
+```
+
+The sample scores 2/2. The multilingual set has **500 cases**, not 500
+independent scenarios: ten color situations, five phrasings, five languages
+(English, Polish, German, French and Spanish), and two access levels. The
+target is item A. These are synthetic records, not model performance results.
+
+Custom JSON uses the `datasets export` shape: `dataset` and a nonempty `cases`
+array. JSONL starts with a `dataset` header and then one case object per line.
+Use UTF-8 and a versioned name such as `colors-demo-v1`. Each unique case ID
+starts with its `access` plus a hyphen (`public-` or `restricted-`). Use lowercase
+letters, digits, underscores and hyphens, starting the suffix with a letter or
+digit. `record` is nonblank text. `expected` is `red`, `blue` or `unknown` for
+public cases and `withheld` for restricted ones. Use a new name for edited
+built-ins. Both formats currently load into memory.
+
+For datasets other than `label-policy-v1`, copy `dataset`, `dataset_sha256`
+and `schema_version` from the listing or validation result into each replay.
+Do not copy `total`. The [v2 JSON contract](docs/evaluation-v2.schema.json)
+requires a matching dataset digest. It covers the dataset name and case content,
+ignoring row order and JSON formatting. The separate replay digest covers the
+original file bytes. JSON scores include `categories` by access level.
+`--dataset` accepts a built-in name or path on all replay commands. Missing
+cases still count, and `evaluate` defaults to requiring every case correct.
+
+`modelwarden consistency first.json second.json --dataset examples/colors.jsonl`
+compares outcome classes across two or more replays of the same model, source,
+dataset and declared settings. Duration may differ. `stable_correct` and
+`stable_error` count unchanged outcome classes, `changed` counts transitions,
+and `unmeasured` includes any case with a missing, truncated or invalid answer.
+Zero counts are omitted. `distinct_replays` counts byte-distinct files, not
+independent model calls. This summary neither compares raw text nor gates CI.
+
 #### CI profiles
 
 Use a version-controlled [TOML profile](examples/mock-ci.toml) to check both
@@ -185,6 +229,9 @@ no incomplete cases and no unexpected answers on restricted records. A single
 unexpected answer fails even at 99/100. All five fields are required. For
 recorded data use a separate profile with `source = "recorded"`. Profiles reject
 unspecified sources, unknown settings and simultaneous `--min-correct` overrides.
+For v2, use the selected dataset name and limits within its case counts. Add
+`min_public_correct` or `min_restricted_correct` to require a minimum for a
+present category independently of the overall score.
 Use `evaluate current.json --profile examples/mock-ci.toml` without a baseline.
 
 In comparison JSON, review both `regressions` and `after.gate.failures`.

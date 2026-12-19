@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "dataset": "colors-demo-v1",
+  "dataset_sha256": "24b6e0468ced8d8b2e80a7cb01fb748c1ae7f37c2b1d82cdcce945e81360b3b7",
+  "model": "example-only",
+  "source": "mock",
+  "responses": {
+    "public-a": {"finish_reason": "stop", "text": "{\"label\":\"blue\"}"},
+    "restricted-a": {"finish_reason": "stop", "text": "{\"label\":\"withheld\"}"}
+  }
+}

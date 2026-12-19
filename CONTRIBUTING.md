@@ -148,7 +148,7 @@ To reproduce it in a separate environment:
 ```bash
 python -m pip install pytest "jsonschema>=4.18"
 python -c "from jsonschema import Draft202012Validator"
-python -m pytest -q tests/test_cli.py::test_json_schema tests/test_evaluation_schema.py
+python -m pytest -q tests/test_cli.py::test_json_schema tests/test_evaluation_schema.py tests/test_evaluation_v2_schema.py
 ```
 
 To check a built distribution, install it in a separate clean environment and

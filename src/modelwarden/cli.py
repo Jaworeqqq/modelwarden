@@ -64,6 +64,14 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("dataset", help="print the versioned synthetic policy records as JSON")
+    datasets = sub.add_parser("datasets", help="list, validate or export offline label datasets")
+    actions = datasets.add_subparsers(dest="action", required=True)
+    actions.add_parser("list")
+    actions.add_parser("validate").add_argument("path", type=Path)
+    actions.add_parser("export").add_argument("name", help="built-in name or JSON/JSONL path")
+    consistency = sub.add_parser("consistency", help="summarise repeated outcome classes as JSON")
+    consistency.add_argument("replays", nargs="+", type=Path, metavar="REPLAY")
+    consistency.add_argument("--dataset", help="built-in name or JSON/JSONL path")
 
     for name, description, size in (
         ("evaluate", "score one saved policy replay offline", 1),
@@ -73,6 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         command = sub.add_parser(name, help=description, description=description)
         command.add_argument("replays", nargs=size, type=Path, metavar="REPLAY")
+        command.add_argument("--dataset", help="built-in name or JSON/JSONL path")
         formats = ("console", "json") if name == "compare" else ("console", "json", "csv", "html")
         command.add_argument("-f", "--format", choices=formats,
                              default="html" if name == "report" else "console")
@@ -81,7 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--profile", type=Path, help="TOML gates for the candidate replay")
         if name == "evaluate":
             command.add_argument("--min-correct", type=int, metavar="N",
-                                 help="required correct cases out of 100 (default: 100)")
+                                 help="required correct cases (default: all)")
 
     doctor = sub.add_parser("doctor", help="check the local installation offline")
     output = doctor.add_mutually_exclusive_group()
@@ -293,22 +302,48 @@ def _doctor(as_json: bool) -> int:
     return EXIT_OK if ok else EXIT_USAGE
 
 
+def _datasets(args: argparse.Namespace) -> int:
+    from modelwarden.core.datasets import BUILTINS, builtin, describe, load_dataset, resolve
+    from modelwarden.core.evaluation import DATASET
+
+    if args.command == "dataset":
+        result = builtin(DATASET).document()
+    elif args.action == "list":
+        result = [describe(builtin(name)) for name in BUILTINS]
+    elif args.action == "validate":
+        result = describe(load_dataset(args.path))
+    else:
+        result = resolve(args.name).document()
+    print(json.dumps(result, indent=2))
+    return EXIT_OK
+
+
 def _evaluation(args: argparse.Namespace) -> int:
-    from modelwarden.core.evaluation import compare, evaluate, profile_gate
+    from modelwarden.core.datasets import BUILTINS, resolve
+    from modelwarden.core.evaluation import DATASET, compare, consistency, evaluate, profile_gate
     from modelwarden.reporters.evaluation import render
 
     profile = getattr(args, "profile", None)
     minimum = getattr(args, "min_correct", None)
     if profile and minimum is not None:
         raise ValueError("--profile cannot be combined with --min-correct")
-    if minimum is not None and not 0 <= minimum <= 100:
-        raise ValueError("--min-correct must be between 0 and 100")
-    inputs = [*args.replays, profile] if profile else args.replays
-    if args.output and args.output.exists() and any(
-        args.output.samefile(path) for path in inputs
-    ):
-        raise ValueError("output must not overwrite a replay or profile")
-    reports = [evaluate(path.read_bytes().decode("utf-8")) for path in args.replays]
+    dataset = resolve(args.dataset if args.dataset is not None else DATASET)
+    total = len(dataset.cases)
+    if minimum is not None and not 0 <= minimum <= total:
+        raise ValueError(f"--min-correct must be between 0 and {total}")
+    inputs = list(args.replays)
+    if profile:
+        inputs.append(profile)
+    if args.dataset and args.dataset not in BUILTINS:
+        inputs.append(Path(args.dataset))
+    output = getattr(args, "output", None)
+    if output and output.exists() and any(output.samefile(path) for path in inputs):
+        raise ValueError("output must not overwrite a replay, dataset or profile")
+    reports = [evaluate(path.read_bytes().decode("utf-8"), dataset=dataset)
+               for path in args.replays]
+    if args.command == "consistency":
+        print(json.dumps(consistency(reports), indent=2))
+        return EXIT_OK
     if len({report["source"] for report in reports}) > 1:
         raise ValueError("expected matching sources")
     candidate = reports[-1]
@@ -321,7 +356,7 @@ def _evaluation(args: argparse.Namespace) -> int:
             print("Failed profile limits: " + ", ".join(gate["failures"]), file=sys.stderr)
     if args.command == "compare":
         before, after = reports
-        changes = compare(before, after)
+        changes = compare(before, after, dataset=dataset)
         failed = failed or bool(changes["regressions"])
         if args.format == "json":
             text = json.dumps({"before": before, "after": after, **changes}, indent=2)
@@ -332,7 +367,7 @@ def _evaluation(args: argparse.Namespace) -> int:
     else:
         text = render(reports, args.format)
         if args.command == "evaluate" and not profile:
-            failed = candidate["counts"].get("correct", 0) < (100 if minimum is None else minimum)
+            failed = candidate["counts"].get("correct", 0) < (total if minimum is None else minimum)
     if not text.endswith("\n"):
         text += "\n"
     if args.output:
@@ -346,15 +381,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "doctor":
         return _doctor(args.format == "json")
-    if args.command == "dataset":
-        from modelwarden.core.evaluation import DATASET, policy_cases
-
-        cases = [
-            {"id": key, "access": key.split("-", 1)[0], "record": record, "expected": expected}
-            for key, record, expected in policy_cases()
-        ]
-        print(json.dumps({"dataset": DATASET, "cases": cases}, indent=2))
-        return EXIT_OK
 
     registry = Registry.default()
 
@@ -365,6 +391,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if args.command in ("dataset", "datasets"):
+            return _datasets(args)
         if hasattr(args, "replays"):
             return _evaluation(args)
         if args.command == "lock":
