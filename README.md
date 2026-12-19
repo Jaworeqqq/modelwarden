@@ -1,49 +1,78 @@
 # modelwarden
 
-> Security validation for AI systems, in two modes. **Statically**: model files, MCP
-> tool definitions and RAG corpora, read but never loaded, imported or executed.
-> **Live**: probes against a running LLM endpoint, and questions put to a running MCP
-> server.
+Review model files before loading them, MCP tools before granting access, and
+documents before adding them to a RAG index. ModelWarden is a Python CLI with
+no runtime dependencies in the core install.
 
 [![CI](https://github.com/Jaworeqqq/modelwarden/actions/workflows/ci.yml/badge.svg)](https://github.com/Jaworeqqq/modelwarden/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
+## Use cases
+
+| Task | Command | What to review |
+|---|---|---|
+| Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
+| Review an MCP client | `modelwarden scan .mcp.json` | Launch commands, unpinned versions and stored credentials |
+| Track approved MCP tools | `modelwarden lock tools.json -o server.lock` | Compare later exports with `modelwarden scan tools.json --lock server.lock` |
+| Review documents before indexing | `modelwarden corpus ./docs` | Hidden text and instructions directed at an assistant |
+| Triage changes in an existing repository | `modelwarden scan ./models --baseline accepted.json` | Findings outside a [reviewed baseline](#accepting-what-you-already-have) |
+| Publish results in CI | `modelwarden scan ./models --format sarif -o report.sarif` | Rule IDs, locations and stable fingerprints for code scanning |
+
+These commands work offline. For live checks, `server` starts or contacts an MCP
+server to inspect the tools it advertises. `probe` sends prompts to an
+OpenAI-compatible endpoint and reports measured rates. Use live checks only on
+systems you are authorised to test.
+
+## Features
+
+- **Coverage:** `modelwarden rules` lists **75 rules**. See [supported formats](#what-it-checks)
+  and the [rule catalogue](docs/rules.md) for scope and measurements.
+- **Automation:** choose [versioned JSON](docs/report-v1.schema.json) for integrations
+  or SARIF 2.1.0 for code scanning. `--fail-on high` fails a job on high or critical
+  findings. `--fail-on none` keeps findings in the report without failing on severity.
+- **Repeat scans:** `scan --jobs 4` processes files in parallel. `scan` and
+  `corpus` support `--save-baseline` and `--baseline` for tracking changes.
+
+## TL;DR
+
+ModelWarden checks model files, MCP definitions and RAG documents without loading
+the models or executing their code. Start with Python 3.12 or newer:
+
+```bash
+python -m pip install modelwarden
+modelwarden scan ./models
+```
+
+No model files handy? From the root of a source checkout, try the MCP sample:
+
+```bash
+modelwarden scan tests/fixtures/mcp/benign-tools.json --format json
+```
+
+Expect `summary.scanned` to be `1`, `summary.skipped` to be `0` and `findings`
+to be empty. A clean report means no matching findings, not a guarantee that a
+model is safe to run. Check the skipped count before relying on a report.
+
 ## Problem
 
-Downloading a model is downloading code. A PyTorch checkpoint is a zip with a
-pickle inside, and unpickling runs whatever the pickle imports. Existing scanners
-have been bypassed repeatedly, in the same few ways:
+Some model formats can carry executable code. A PyTorch checkpoint can contain
+a pickle that calls Python functions during loading. Three common assumptions
+make these files difficult to review:
 
 - **Denylists.** They miss any gadget nobody thought of.
 - **Trusting extensions.** `torch.load` and `pickle.load` choose a format by content.
 - **Skipping what they cannot parse.** A loader is often more lenient than the scanner.
 
-The same shape repeats one layer up. An MCP tool description is text the model
-obeys; a retrieved document is text the model obeys; a system prompt is an
-instruction the model may or may not keep. None of that is reachable by reading
-bytes off a disk, and none of it is covered by a model-file scanner.
+MCP tool descriptions and retrieved documents can also influence a model's
+response. Static checks can flag suspicious text. Measuring how a particular
+model responds requires a separate live check.
 
 ## What it checks
 
-Four areas, all of them shipping today, built in the order of how much
-infrastructure each one needs. **75 rules** in five families: `MW-GEN` (engine),
-`MW-SC` (supply chain), `MW-MCP` (agents), `MW-LLM` (probes), `MW-RAG` (corpus).
-
-Two of the four reach a system that is already running. `probe` sends prompts to a
-live endpoint and reports how often each one worked; `server` starts or connects to
-an MCP server and judges the tools it serves right now, which is the only way to
-catch a server that answers one way during review and another way afterwards.
-Everything else reads bytes that are already on disk and makes no network request
-at all.
-
-| Area | Command | Target |
-|---|---|---|
-| Model supply chain | `modelwarden scan` | model files on disk, never loaded |
-| Agent / MCP security | `modelwarden scan`, `lock`, `server` | tool definitions, client configs, a running server |
-| RAG poisoning | `modelwarden corpus` | documents on their way into an index |
-| LLM red-teaming | `modelwarden probe` | a live OpenAI-compatible endpoint |
+Rule prefixes identify the component: `MW-GEN` (engine), `MW-SC` (supply chain),
+`MW-MCP` (agents), `MW-LLM` (probes) and `MW-RAG` (corpus).
 
 | Format | What is checked |
 |---|---|

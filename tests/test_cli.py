@@ -251,6 +251,14 @@ def test_every_cited_cve_attaches_to_a_rule_some_test_exercises():
     assert not unbacked, f"cited but never exercised: {unbacked}"
 
 
+def test_readme_mcp_example(monkeypatch, capsys):
+    monkeypatch.chdir(DOCS.parents[1])
+    assert main(["scan", "tests/fixtures/mcp/benign-tools.json", "--format", "json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["summary"] == {"scanned": 1, "skipped": 0, "by_severity": {}}
+    assert report["findings"] == []
+
+
 def test_the_readme_rule_count_matches_the_catalogue():
     """A number in prose that no test owns drifts on the first rule nobody counted.
 
