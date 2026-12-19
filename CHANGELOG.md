@@ -11,8 +11,8 @@ cadence.
 - Check wheel and source installs on pushes and pull requests before tagging.
 - JSON findings now include a nullable source line and the same fingerprint as
   baseline and SARIF reports. Both fields remain optional for older v1 reports.
-- Added offline checks for JSON labels and generation settings, plus an opt-in
-  local Qwen check using three synthetic records.
+- Added offline label and generation checks plus six opt-in synthetic Qwen
+  records per API. JUnit captures model identity and generation settings.
 - JSON reports now include `schema_version: 1`. A separate CI job checks CLI
   output against the [Draft 2020-12 schema](docs/report-v1.schema.json), which
   allows additional fields.

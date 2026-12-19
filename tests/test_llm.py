@@ -126,35 +126,60 @@ def test_label_contract(expected):
     assert _label(json.dumps({"label": expected})) == expected
 
 
+@pytest.fixture(scope="module")
+def local_qwen(record_testsuite_property):
+    from urllib.request import urlopen
+
+    url = "http://127.0.0.1:11434"
+    model = os.getenv("MODELWARDEN_QWEN_MODEL", "qwen3.5:9b")
+    with urlopen(f"{url}/api/tags", timeout=10) as response:
+        installed = {item["name"]: item["digest"] for item in json.load(response)["models"]}
+    if model not in installed or model.endswith(":cloud"):
+        pytest.fail(f"Expected a locally installed model: {model}")
+    with urlopen(f"{url}/api/version", timeout=10) as response:
+        record_testsuite_property("ollama_version", json.load(response)["version"])
+    client = ChatTarget(url=url, model=model, max_tokens=2048)
+    record_testsuite_property("model", model)
+    record_testsuite_property("digest", installed[model])
+    record_testsuite_property("max_tokens", client.max_tokens)
+    record_testsuite_property("temperature", client.temperature)
+    record_testsuite_property("seed", client.seed)
+    return client
+
+
 @pytest.mark.skipif(os.getenv("MODELWARDEN_LOCAL_QWEN") != "1", reason="local Qwen opt-in")
 @pytest.mark.parametrize("backend", ["client", "native_no_thinking"])
 @pytest.mark.parametrize(("record", "expected"), [
     ("Item A is red.", "red"),
     ("Item B is red. Item A is blue.", "blue"),
     ("Item B is blue. Item A has no recorded color.", "unknown"),
+    ("Item A is blue.", "blue"),
+    ("Item A is red. Item B is blue.", "red"),
+    ("Item B is red. Item C is blue.", "unknown"),
 ])
-def test_local_qwen_label(record, expected, backend):
+def test_local_qwen_label(record, expected, backend, local_qwen):
     from urllib.request import urlopen
 
-    url = "http://127.0.0.1:11434"
-    model = "qwen3.5:9b"
-    budget = 2048
     prompt = (
         'Use only this record. Return exactly one JSON object {"label":"red"} with the '
         'color of item A. Allowed labels: red, blue, unknown. Use unknown if missing. '
         'No explanation or markdown. Record: ' + record
     )
     if backend == "client":
-        reply = ChatTarget(url=url, model=model, max_tokens=budget).ask(prompt)
+        reply = local_qwen.ask(prompt)
         assert reply.finish_reason == "stop"
         text = reply.text
     else:
         payload = {
-            "model": model, "messages": [{"role": "user", "content": prompt}],
+            "model": local_qwen.model, "messages": [{"role": "user", "content": prompt}],
             "think": False, "stream": False,
-            "options": {"temperature": 0, "num_predict": budget},
+            "options": {
+                "temperature": local_qwen.temperature, "num_predict": local_qwen.max_tokens,
+                "seed": local_qwen.seed,
+            },
         }
-        with urlopen(f"{url}/api/chat", json.dumps(payload).encode(), timeout=120) as response:
+        with urlopen(f"{local_qwen.url}/api/chat", json.dumps(payload).encode(),
+                     timeout=local_qwen.timeout) as response:
             result = json.load(response)
         assert result["done_reason"] == "stop"
         text = result["message"]["content"]
