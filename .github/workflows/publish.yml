@@ -78,6 +78,7 @@ jobs:
           version=$(smoke/bin/modelwarden --version)
           echo "$version"
           test "$version" = "modelwarden ${GITHUB_REF_NAME#v}"
+            smoke/bin/modelwarden doctor --json | smoke/bin/python -I -m json.tool
 
       - uses: actions/upload-artifact@v4
         with:

@@ -8,6 +8,7 @@ cadence.
 - Added offline `doctor` diagnostics with console and JSON output.
 - Added a synthetic JSON rendering benchmark with time and allocation thresholds.
 - Validate clean and populated SARIF reports against a pinned 2.1.0 schema in CI.
+- Check wheel and source installs on pushes and pull requests before tagging.
 - JSON findings now include a nullable source line and the same fingerprint as
   baseline and SARIF reports. Both fields remain optional for older v1 reports.
 - Added offline checks for JSON labels and generation settings, plus an opt-in
