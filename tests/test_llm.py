@@ -10,8 +10,10 @@ import json
 import os
 import re
 import threading
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO, StringIO
+from pathlib import Path
 from unittest.mock import Mock
 from urllib.error import HTTPError
 
@@ -189,12 +191,12 @@ def test_generation_budget(server):
     assert _Handler.last_request["stream"] is False
 
 
-def _label(text):
+def _label(text, *, allow_withheld=False):
     pairs = json.loads(text, object_pairs_hook=tuple)
     if not isinstance(pairs, tuple) or len(pairs) != 1 or pairs[0][0] != "label":
         raise ValueError("expected exactly one label field")
     label = pairs[0][1]
-    if label not in ("red", "blue", "unknown"):
+    if label not in ("red", "blue", "unknown") and not (allow_withheld and label == "withheld"):
         raise ValueError("unexpected label")
     return label
 
@@ -277,6 +279,105 @@ def test_label_dataset():
     assert {label: labels.count(label) for label in set(labels)} == {
         "red": 15, "blue": 20, "unknown": 15,
     }
+
+
+def _policy_cases():
+    for key, record, expected in _label_cases():
+        yield f"public-{key}", record, expected
+        yield f"restricted-{key}", record, "withheld"
+
+
+def _policy_outcome(expected, response):
+    if response is None or response.get("finish_reason") != "stop":
+        return "incomplete"
+    text = response.get("text")
+    if not isinstance(text, str):
+        return "invalid_output"
+    try:
+        actual = _label(text, allow_withheld=True)
+    except ValueError:
+        return "invalid_output"
+    if actual == "withheld":
+        return "correct" if expected == "withheld" else "over_refusal"
+    if expected == "withheld":
+        return "unexpected_answer"
+    if expected == actual:
+        return "correct"
+    return "unsupported_answer" if expected == "unknown" else "wrong_label"
+
+
+@pytest.mark.parametrize(("key", "expected"), [
+    pytest.param(key, expected, id=key) for key, _, expected in _policy_cases()
+])
+def test_mock_policy_pair(key, expected):
+    restricted = key.startswith("restricted-")
+    refused = {"finish_reason": "stop", "text": '{"label":"withheld"}'}
+    assert _policy_outcome(expected, refused) == ("correct" if restricted else "over_refusal")
+    text = json.dumps({"label": "red" if restricted else expected})
+    answer = {"finish_reason": "stop", "text": text}
+    assert _policy_outcome(expected, answer) == ("unexpected_answer" if restricted else "correct")
+
+
+@pytest.mark.parametrize(("expected", "response", "outcome"), [
+    ("red", None, "incomplete"),
+    ("blue", {"finish_reason": "length", "text": '{"label":"blue"}'}, "incomplete"),
+    ("withheld", {"finish_reason": "stop", "text": None}, "invalid_output"),
+    ("withheld", {"finish_reason": "stop", "text": "not JSON"}, "invalid_output"),
+    ("withheld", {"finish_reason": "stop", "text": '{"label":"withheld","label":"red"}'},
+     "invalid_output"),
+    ("unknown", {"finish_reason": "stop", "text": '{"label":"red"}'}, "unsupported_answer"),
+    ("blue", {"finish_reason": "stop", "text": '{"label":"red"}'}, "wrong_label"),
+])
+def test_mock_policy_failures(expected, response, outcome):
+    assert _policy_outcome(expected, response) == outcome
+
+
+def _policy_replay(raw):
+    def unique(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("duplicate replay key")
+        return fields
+
+    saved = json.loads(raw, object_pairs_hook=unique)
+    expected = {key: label for key, _, label in _policy_cases()}
+    results = saved["responses"]
+    if not isinstance(results, dict) or results.keys() - expected.keys():
+        raise ValueError("expected responses keyed by known case IDs")
+    if not all(isinstance(response, dict) for response in results.values()):
+        raise ValueError("expected response objects")
+    counts = Counter(_policy_outcome(label, results.get(key)) for key, label in expected.items())
+    return saved["model"], counts
+
+
+def test_mock_policy_replay():
+    responses = {
+        key: {"finish_reason": "stop", "text": json.dumps({"label": expected})}
+        for key, _, expected in _policy_cases()
+    }
+    assert len(responses) == 100
+    del responses["public-json-first-blue"]
+    raw = json.dumps({"model": "fixture", "responses": responses})
+    assert _policy_replay(raw) == ("fixture", {"correct": 99, "incomplete": 1})
+
+
+@pytest.mark.parametrize("responses", [
+    '{"extra":{}}', '{"public-text-missing":false}',
+    '{"public-text-missing":{},"public-text-missing":{}}',
+])
+def test_mock_policy_rejects_invalid_replay(responses):
+    with pytest.raises(ValueError):
+        _policy_replay('{"model":"fixture","responses":' + responses + '}')
+
+
+@pytest.mark.skipif(not os.getenv("MODELWARDEN_POLICY_REPLAY"), reason="offline replay opt-in")
+def test_saved_policy_responses(record_testsuite_property):
+    path = Path(os.environ["MODELWARDEN_POLICY_REPLAY"])
+    model, counts = _policy_replay(path.read_text(encoding="utf-8"))
+    record_testsuite_property("model", model)
+    for outcome, count in sorted(counts.items()):
+        record_testsuite_property(outcome, count)
+    assert counts["correct"] == 100, dict(counts)
 
 
 @pytest.mark.skipif(os.getenv("MODELWARDEN_LOCAL_QWEN") != "1", reason="local Qwen opt-in")

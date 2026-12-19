@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- Added mock policy scoring and offline replay for 50 public/restricted pairs.
+  Missing responses remain in the denominator and count as incomplete.
 - Added 50 in-memory chat client tests and two synthetic JSON/SARIF checks
   for partial and unavailable guardrail measurements. These test the client
   and report formats, not the effectiveness of a model's guardrails.
