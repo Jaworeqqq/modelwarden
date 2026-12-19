@@ -19,6 +19,11 @@ carry forward a passing result from a different revision.
 - [ ] Exercise the [offline walkthrough](../README.md#offline-policy-evaluation).
   Export 100 unique cases, inspect the standalone HTML and confirm the mock
   replay scores 2/100. Its default evaluation must exit `1`, not `0` or `2`.
+- [ ] Run the [policy review examples](../README.md#policy-review) outside the
+  checkout with both installed distributions. Check the two distinct non-pass
+  statuses, unchanged legacy comparison and schema tests. Open a copy of a v1
+  history store, verify its baselines and exports, and reopen it with the prior
+  version. Keep the original closed and untouched.
 - [ ] Compare render performance on the same host and interpreter using the
   [benchmark procedure](../CONTRIBUTING.md#report-benchmark). Investigate any
   regression before adopting a new baseline.

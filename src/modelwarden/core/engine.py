@@ -32,6 +32,7 @@ class ScanResult:
     findings: list[Finding] = field(default_factory=list)
     scanned: int = 0
     skipped: int = 0
+    suppressed: int | None = None
 
 
 def iter_files(paths: Iterable[Path]) -> Iterator[Path]:

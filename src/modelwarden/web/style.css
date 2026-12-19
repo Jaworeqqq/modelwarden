@@ -42,6 +42,13 @@ label select{display:block;margin-top:4px}
 .badge{display:inline-block;padding:3px 8px;border-radius:4px;font-size:12px;font-weight:600;color:var(--muted);background:#edf1f2}
 .good{color:#00634e;background:#dff4ea}
 .bad{color:var(--red);background:#fce9e5}
+.pending{background:#fff3cf;color:#785310}
+#changes{margin:-8px 0 22px;font-size:13px;color:var(--muted);gap:8px 16px}
+#changes strong{color:var(--ink)}
+#coverage h2{margin:20px 0 10px}
+#coverage table{font-variant-numeric:tabular-nums}
+#coverage th:not(:first-child),#coverage td:not(:first-child){text-align:right;white-space:nowrap}
+@media(max-width:500px){#coverage th,#coverage td{padding:8px 4px;font-size:12px}}
 #metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:20px 0;margin:24px 0;border-block:1px solid var(--line);gap:18px}
 #metrics dd{font-size:27px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #metrics small{color:var(--muted);font-size:12px;display:block;font-weight:400}
@@ -59,7 +66,7 @@ svg circle:hover,svg circle.selected{fill:var(--teal);stroke-width:4}
 #tabs button[aria-pressed=true]{color:var(--teal);border-color:var(--teal)}
 .tools{flex-wrap:wrap;margin-bottom:12px;gap:10px}
 .tools input{width:230px}
-.tools select{width:180px}
+.tools select{width:218px}
 #matches{margin-left:auto}
 .scroll{overflow:auto;max-height:460px}
 table{width:100%;text-align:left;border-spacing:0;font-size:14px}

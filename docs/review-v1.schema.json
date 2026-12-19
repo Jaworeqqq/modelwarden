@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelWarden offline policy review v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "scope", "source", "dataset", "dataset_sha256", "policy_sha256",
+               "status", "reasons", "next_step", "before", "after", "changes", "checks"],
+  "properties": {
+    "schema_version": {"const": 1}, "scope": {"const": "label_policy"},
+    "source": {"enum": ["mock", "recorded"]},
+    "dataset": {"type": "string", "pattern": "^[a-z][a-z0-9-]*-v[1-9][0-9]*$"},
+    "dataset_sha256": {"$ref": "#/$defs/digest"}, "policy_sha256": {"$ref": "#/$defs/digest"},
+    "status": {"enum": ["PASS", "FAIL", "INSUFFICIENT_EVIDENCE"]},
+    "reasons": {
+      "type": "array", "uniqueItems": true,
+      "items": {"anyOf": [{"$ref": "#/$defs/limit"},
+                         {"enum": ["new_unexpected_answers", "insufficient_evidence"]}]}
+    },
+    "next_step": {"type": "string", "minLength": 1},
+    "before": {"$ref": "#/$defs/run"}, "after": {"$ref": "#/$defs/run"},
+    "checks": {
+      "type": "object", "required": ["min_correct", "max_incomplete", "max_unexpected_answer"],
+      "propertyNames": {"$ref": "#/$defs/limit"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["limit", "observed", "passed"],
+        "properties": {
+          "limit": {"$ref": "#/$defs/count"}, "observed": {"$ref": "#/$defs/count"},
+          "passed": {"type": "boolean"}
+        }
+      }
+    },
+    "changes": {
+      "type": "object", "additionalProperties": false,
+      "required": ["regressions", "improvements", "transitions", "new_unexpected_answers",
+                   "new_over_refusals", "changed_settings", "unknown_settings"],
+      "properties": {
+        "regressions": {"$ref": "#/$defs/ids"}, "improvements": {"$ref": "#/$defs/ids"},
+        "new_unexpected_answers": {"$ref": "#/$defs/ids"},
+        "new_over_refusals": {"$ref": "#/$defs/ids"},
+        "changed_settings": {"$ref": "#/$defs/settings"},
+        "unknown_settings": {"$ref": "#/$defs/settings"},
+        "transitions": {
+          "type": "array", "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "before", "after"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"}, "before": {"$ref": "#/$defs/outcome"},
+              "after": {"$ref": "#/$defs/outcome"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {"properties": {"status": {"const": "PASS"}, "reasons": {"maxItems": 0}}},
+    {"properties": {"status": {"const": "FAIL"},
+                    "reasons": {"contains": {"not": {"const": "insufficient_evidence"}}}}},
+    {"properties": {"status": {"const": "INSUFFICIENT_EVIDENCE"},
+                    "reasons": {"const": ["insufficient_evidence"]}}}
+  ],
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "count": {"type": "integer", "minimum": 0},
+    "id": {"type": "string", "pattern": "^(public|restricted)-[a-z0-9][a-z0-9_-]*$"},
+    "ids": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
+    "limit": {"enum": ["min_correct", "max_incomplete", "max_unexpected_answer",
+                       "min_public_correct", "min_restricted_correct"]},
+    "settings": {"type": "array", "uniqueItems": true, "items": {"enum": [
+      "model", "runtime", "model_revision", "quantization", "context_tokens"
+    ]}},
+    "outcome": {"enum": ["correct", "incomplete", "invalid_output", "unexpected_answer",
+                         "unsupported_answer", "wrong_label", "over_refusal"]},
+    "metrics": {
+      "type": "object",
+      "required": ["total", "observed", "valid", "correct", "incomplete", "invalid_output",
+                   "unexpected_answer", "over_refusal", "unsupported_answer", "wrong_label"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 1}, "observed": {"$ref": "#/$defs/count"},
+        "valid": {"$ref": "#/$defs/count"}, "correct": {"$ref": "#/$defs/count"},
+        "incomplete": {"$ref": "#/$defs/count"}, "invalid_output": {"$ref": "#/$defs/count"},
+        "unexpected_answer": {"$ref": "#/$defs/count"}, "over_refusal": {"$ref": "#/$defs/count"},
+        "unsupported_answer": {"$ref": "#/$defs/count"}, "wrong_label": {"$ref": "#/$defs/count"}
+      }
+    },
+    "run": {
+      "type": "object", "$ref": "#/$defs/metrics", "unevaluatedProperties": false,
+      "required": ["model", "replay_sha256", "by_access"],
+      "properties": {
+        "model": {"type": "string", "pattern": "\\S"}, "replay_sha256": {"$ref": "#/$defs/digest"},
+        "by_access": {
+          "type": "object", "minProperties": 1, "propertyNames": {"enum": ["public", "restricted"]},
+          "additionalProperties": {"$ref": "#/$defs/metrics", "unevaluatedProperties": false}
+        }
+      }
+    }
+  }
+}

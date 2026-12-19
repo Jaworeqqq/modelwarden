@@ -4,8 +4,9 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from modelwarden.core import datasets, evaluation
+from modelwarden.core import review as policy
 
-__all__ = ["Evaluation", "evaluate"]
+__all__ = ["Evaluation", "evaluate", "review"]
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,29 @@ def evaluate(
 ) -> Evaluation:
     """Score JSON text using a built-in dataset name or path and optional TOML text."""
     return _evaluate(replay, datasets.resolve(str(dataset)), min_correct, profile)
+
+
+def review(
+    before: str, after: str, *, profile: str, dataset: str | Path = evaluation.DATASET,
+) -> dict:
+    """Compare two replay texts under one TOML policy without storing raw responses."""
+    if not isinstance(profile, str):
+        raise ValueError("expected TOML profile text")
+    selected = datasets.resolve(str(dataset))
+    previous = evaluation.evaluate(before, dataset=selected)
+    candidate = _evaluate(after, selected, None, profile.removeprefix("\ufeff"))
+    current = candidate.score
+    changes = policy.label_changes(
+        previous, current, evaluation.compare(previous, current, dataset=selected),
+    )
+    left, right = policy.label_summary(previous), policy.label_summary(current)
+    return {
+        "schema_version": 1, "scope": "label_policy", "source": current["source"],
+        "dataset": selected.name, "dataset_sha256": selected.digest,
+        "policy_sha256": policy.fingerprint(current["gate"]["profile"]),
+        "before": left, "after": right, "changes": changes, "checks": candidate.gate["checks"],
+        **policy.label_decision(left, right, changes, candidate.gate),
+    }
 
 
 def _evaluate(

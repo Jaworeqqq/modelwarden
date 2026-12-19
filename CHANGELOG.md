@@ -5,6 +5,10 @@ cadence.
 
 ## Unreleased
 
+- Added `review` and `modelwarden.sdk.review` for offline policy transitions,
+  with separate `FAIL` and `INSUFFICIENT_EVIDENCE` results. The dashboard now
+  distinguishes saved gates from comparisons and shows per-access coverage.
+  JSON reports include `summary.suppressed` when applying a scan or corpus baseline.
 - Added `stream` for bounded-memory ordered JSONL evaluation, resumable SQLite
   checkpoints and atomic JSON summaries. Added a synthetic streaming benchmark.
 - Added `modelwarden.sdk.evaluate`, versioned gate JSON and JUnit XML for

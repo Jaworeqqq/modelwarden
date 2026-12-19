@@ -69,6 +69,12 @@ def build_parser() -> argparse.ArgumentParser:
     actions.add_parser("list")
     actions.add_parser("validate").add_argument("path", type=Path)
     actions.add_parser("export").add_argument("name", help="built-in name or JSON/JSONL path")
+    review = sub.add_parser("review", help="review two offline replays under one policy (JSON)")
+    review.add_argument("before", type=Path)
+    review.add_argument("after", type=Path)
+    review.add_argument("--profile", type=Path, required=True, help="TOML policy for the candidate")
+    review.add_argument("--dataset", help="built-in name or JSON/JSONL path")
+    review.add_argument("-o", "--output", type=Path)
     stream = sub.add_parser("stream", help="summarise ordered JSONL cases and responses offline")
     stream.add_argument("replay", type=Path)
     stream.add_argument("--dataset", required=True, type=Path)
@@ -391,6 +397,32 @@ def _runs(args: argparse.Namespace) -> int:
     return status
 
 
+def _write_review(document: dict, output: Path | None, inputs: list[Path]) -> int:
+    from modelwarden.core.stream import write_summary
+
+    if output:
+        if output.exists() and any(output.samefile(path) for path in inputs):
+            raise ValueError("review output must not overwrite an input")
+        write_summary(output, document)
+    else:
+        print(json.dumps(document, indent=2))
+    return EXIT_OK if document["status"] == "PASS" else EXIT_FINDINGS
+
+
+def _review(args: argparse.Namespace) -> int:
+    from modelwarden.core.datasets import BUILTINS
+    from modelwarden.core.evaluation import DATASET
+    from modelwarden.sdk import review
+
+    dataset = DATASET if args.dataset is None else args.dataset
+    inputs = [args.before, args.after, args.profile]
+    if dataset not in BUILTINS:
+        inputs.append(Path(dataset))
+    document = review(args.before.read_bytes().decode(), args.after.read_bytes().decode(),
+                      profile=args.profile.read_text(encoding="utf-8-sig"), dataset=dataset)
+    return _write_review(document, args.output, inputs)
+
+
 def _evaluation(args: argparse.Namespace) -> int:
     from modelwarden.core.datasets import BUILTINS, resolve
     from modelwarden.core.evaluation import DATASET, compare, consistency, evaluate, profile_gate
@@ -485,6 +517,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if args.command == "review":
+            return _review(args)
         if args.command == "stream":
             from modelwarden.core.stream import evaluate, write_summary
 
@@ -565,6 +599,7 @@ def _apply_baseline(result: ScanResult, args: argparse.Namespace) -> None:
         return
     kept, suppressed = baseline.apply(result.findings, baseline.load(known_from))
     result.findings[:] = kept
+    result.suppressed = suppressed
     # Reported even when zero: a baseline that suppresses nothing usually means the
     # paths moved, and silence would look like a clean run.
     print(f"modelwarden: baseline suppressed {suppressed} finding(s)", file=sys.stderr)

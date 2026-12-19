@@ -1,0 +1,6 @@
+dataset = "colors-demo-v1"
+source = "mock"
+min_correct = 1
+min_public_correct = 1
+max_incomplete = 1
+max_unexpected_answer = 1

@@ -19,6 +19,7 @@
       "properties": {
         "scanned": {"$ref": "#/$defs/count"},
         "skipped": {"$ref": "#/$defs/count"},
+        "suppressed": {"$ref": "#/$defs/count"},
         "by_severity": {
           "type": "object",
           "propertyNames": {"$ref": "#/$defs/severity"},

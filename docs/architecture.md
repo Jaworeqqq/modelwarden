@@ -3,7 +3,22 @@
 How the modules fit together, generated from the import graph rather than drawn from
 memory. Every edge below is an actual `import` in `src/modelwarden`.
 
-## The shape
+## Offline evaluation
+
+The graph below covers the original scanning path. Offline evaluation has a
+separate data flow: the CLI and `sdk.evaluate` share the label scorer and gate,
+while `sdk.review` adds a comparison under one profile. `core.review` consumes
+outcome classes, never raw answers. Accuracy changes remain a separate contract.
+`core.stream` shares case validation and label classification but returns only
+aggregates, not case-level comparisons.
+
+Opt-in `core.history` stores an allowlisted score in SQLite. The read-only
+dashboard derives transitions from compatible saved runs and never writes a new
+decision. The saved gate belongs to a single run; the review belongs to a pair.
+`reporters.evidence` exports a single run. Its v1 ZIP is unchanged: integrity,
+coverage and meeting a policy are three different questions.
+
+## The scanning path
 
 Four layers, and the direction of dependency is the point: **scanners know about the
 core, the core does not know about scanners** — with two deliberate exceptions marked

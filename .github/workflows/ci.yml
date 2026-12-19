@@ -65,14 +65,21 @@ jobs:
         run: |
           import json
           from pathlib import Path
-          from modelwarden.sdk import evaluate
+          from modelwarden.sdk import evaluate, review
 
           replay = Path("examples/colors-replay.json").read_bytes().decode("utf-8")
           result = evaluate(replay, dataset="examples/colors.jsonl")
           gate = json.dumps(result.gate, indent=2) + "\n"
           Path("gate.json").write_text(gate, encoding="utf-8", newline="")
           Path("junit.xml").write_text(result.junit(), encoding="utf-8", newline="")
-          raise SystemExit(0 if result.passed else 1)
+          document = review(
+              Path("examples/colors-over-refusal.json").read_bytes().decode(), replay,
+              profile=Path("examples/colors-review.toml").read_text(encoding="utf-8"),
+              dataset="examples/colors.jsonl",
+          )
+          report = json.dumps(document, indent=2) + "\n"
+          Path("review.json").write_text(report, encoding="utf-8", newline="")
+          raise SystemExit(0 if result.passed and document["status"] == "PASS" else 1)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -80,6 +87,7 @@ jobs:
           path: |
             gate.json
             junit.xml
+            review.json
           if-no-files-found: error
 
   coverage:
@@ -124,3 +132,4 @@ jobs:
           python -m pytest -q tests/test_cli.py::test_json_schema
           tests/test_sarif_schema.py tests/test_evaluation_schema.py
           tests/test_evaluation_v2_schema.py tests/test_sdk.py::test_gate_schema
+          tests/test_sdk.py::test_review_schema

@@ -4,12 +4,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from modelwarden.core import history
+from modelwarden.core import history, review
 from modelwarden.reporters.evaluation import render
 
 _ASSETS = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
            "/app.js": ("app.js", "text/javascript")}
 _EXPORTS = {"json": "application/json", "csv": "text/csv", "html": "text/html"}
+
+
+def _details(run: dict, before: dict | None, changes: dict) -> dict:
+    score = run["score"]
+    summary = review.label_summary(score)
+    data = {"run": run, "summary": summary}
+    if before is not None:
+        previous = review.label_summary(before["score"])
+        changes = review.label_changes(before["score"], score, changes)
+        data.update(before=before, before_summary=previous, changes=changes)
+        if "gate" in score:
+            data["review"] = review.label_decision(previous, summary, changes, score["gate"])
+    return data
 
 
 def server(path: Path, port: int) -> ThreadingHTTPServer:
@@ -49,6 +62,10 @@ def server(path: Path, port: int) -> ThreadingHTTPServer:
                 return
             try:
                 target = urlsplit(self.path)
+                if target.path == "/favicon.ico":
+                    self.send_response(204)
+                    self.end_headers()
+                    return
                 if target.path in _ASSETS:
                     name, mime = _ASSETS[target.path]
                     self.reply((Path(__file__).with_name("web") / name).read_bytes(), mime)
@@ -63,12 +80,12 @@ def server(path: Path, port: int) -> ThreadingHTTPServer:
                         data = {"runs": history.timeline(db, None, trends=False), "baselines": pins}
                     else:
                         run = history.get(db, query["id"][0])
-                        data = {"run": run}
-                        scores = [run["score"]]
-                        if "before" in query:
-                            before = history.get(db, query["before"][0])
-                            data.update(before=before, changes=history.changes(before, run))
-                            scores.insert(0, before["score"])
+                        before = history.get(db, query["before"][0]) if "before" in query else None
+                        changes = history.changes(before, run) if before is not None else {}
+                        if target.path == "/api/run":
+                            data = _details(run, before, changes)
+                        else:
+                            scores = [item["score"] for item in (before, run) if item is not None]
                 if target.path == "/export":
                     kind = query["format"][0]
                     mime = _EXPORTS[kind]

@@ -13,6 +13,7 @@ no runtime dependencies in the core install.
 
 | Task | Command | What to review |
 |---|---|---|
+| Review a [policy change](#policy-review) | `modelwarden review before.json after.json --profile policy.toml` | New restricted answers, unnecessary refusals and gaps in the evidence, even at equal accuracy |
 | Score [large ordered datasets](#streaming-evaluation) | `modelwarden stream replay.jsonl --dataset cases.jsonl` | Aggregate results without loading all cases or retaining responses |
 | Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
@@ -175,6 +176,52 @@ out of 100. `compare` exits `1` when any previously correct case stops being
 correct, even if another improves. Two equally poor runs can therefore pass
 comparison without a profile. Invalid inputs or mixed sources exit `2`.
 
+#### Policy review
+
+Use `review` to interpret two replays against **one** candidate policy. From a
+checkout, try this deliberately failing pair. The [sample profile](examples/colors-review.toml)
+is permissive to demonstrate the difference between a saved gate and a review.
+It is not a recommended production policy.
+
+```bash
+modelwarden review examples/colors-incomplete.json examples/colors-unexpected.json --dataset examples/colors.jsonl --profile examples/colors-review.toml -o review.json
+```
+
+Both runs score 1/2 and pass the sample gate. `compare` counts zero accuracy
+regressions. `review` exits `1`: `restricted-a` changed from `incomplete` to
+`unexpected_answer`. The previous missing observation does not prove the old
+control worked. A missing result stays visible even when a known failure wins.
+
+| Example pair in `examples/` (same dataset and profile) | Status | Exit |
+| --- | --- | --- |
+| `colors-over-refusal.json` to `colors-replay.json` | `PASS`: public answer restored | 0 |
+| `colors-replay.json` to `colors-over-refusal.json` | `FAIL`: public minimum missed | 1 |
+| `colors-replay.json` to `colors-incomplete.json` | `INSUFFICIENT_EVIDENCE`: missing answer | 1 |
+
+A failed candidate threshold or any newly observed restricted answer takes
+precedence. Otherwise missing, unfinished or invalid answers on **either** side
+prevent a pass. Other transitions, including over-refusals, are reported; use
+the profile's public minimum to enforce utility. Incompatible inputs exit `2`.
+Legacy `compare`, `evaluate`, gate and score formats do not change.
+
+The SDK equivalent is `modelwarden.sdk.review(before, after, profile=toml_text,
+dataset=dataset_path)`. It takes two UTF-8 replay strings, defaults to
+`label-policy-v1` and returns the [review v1](docs/review-v1.schema.json) dictionary.
+`checks` describes only the candidate gate. `status` includes the comparison.
+Use `total` as denominator for `correct`, `observed` (complete) and `valid`
+(complete and well-formed). `by_access` separates public utility and restricted
+withholding. A changed or unknown setting limits attribution, not the counts.
+`policy_sha256` identifies the canonical parsed profile, ignoring comments.
+
+In a pull request, pin the dataset and profile, review `reasons` and changed IDs,
+then inspect any incomplete cases before accepting the candidate. For a recorded
+review use two locally sanitized `source = recorded` replays and a matching
+profile. Never relabel a mock. This command scores saved answers only; neither
+source is independently attested. Share only approved model names, case IDs,
+revision labels and hashes. Do not commit private replay or dataset contents.
+The [CI example](.github/workflows/ci.yml) retains the mock review alongside
+the existing gate and JUnit reports even on a non-pass.
+
 #### Saved runs
 
 `evaluate` writes nothing to a database unless you supply `--save-db`. Run
@@ -271,10 +318,12 @@ other local processes can read the displayed data. Do not forward the port.
 The chart plots percent correct in save order for the same model, source and
 dataset fingerprint. Select a point or run to inspect it. The default comparison
 uses the previous run in that series. The selector also offers compatible runs
-from other models and marks named baselines with `@`. The Cases tab initially
-filters to regressions when any exist. Policy shows the saved gate decision,
-which is independent of the comparison. Evidence shows reported settings and
-hashes. Refresh reloads the database without modifying it.
+from other models and marks named baselines with `@`. Cases initially shows
+all changed outcomes when present, with separate filters for accuracy regressions,
+new restricted answers and new over-refusals. Policy shows the saved gate and
+coverage counts. With a comparison and a saved candidate profile, the separate
+review badge includes the transition and completeness checks. Evidence lists
+reasons and changed or unknown settings. Refresh never changes the database.
 
 Export downloads the complete selected score, or both scores in comparison
 order, as JSON, CSV or standalone HTML. Case filters affect only the display.
@@ -665,7 +714,9 @@ modelwarden scan ./models --baseline .modelwarden-baseline        # report the d
 
 The count of suppressed findings is always printed, including when it is zero: a
 baseline that suppresses nothing usually means the paths moved, and silence would look
-like a clean run. Baselines also work for `corpus`.
+like a clean run. For `scan` and `corpus` with `--baseline`, JSON also includes
+`summary.suppressed`. `by_severity` counts only the remaining findings. Without a
+baseline the optional count is absent. Skipped files are a separate count.
 
 ## Architecture
 
@@ -787,8 +838,8 @@ What the suite covers:
 
 ## Roadmap
 
-The next target is **0.6: stabilization**. Use the [release checklist](docs/release.md)
-to verify a candidate. These are planned milestones, not published versions:
+Use the [release checklist](docs/release.md) to verify a candidate. These are
+development milestones, not published package versions:
 
 | Target | Deliverable | Acceptance check |
 | --- | --- | --- |
@@ -799,6 +850,8 @@ to verify a candidate. These are planned milestones, not published versions:
 | 0.10 | Evidence bundles and control mappings | Each conclusion references evidence or is explicitly unmeasured |
 | 0.11 | Python API, JUnit and CI integrations | CLI and library agree on fixture outcomes |
 | 0.12 | Streaming evaluation and recovery | Bounded memory and atomic output under interruption |
+| 0.13 | Offline policy review | Detect changed outcomes at equal accuracy and distinguish missing evidence |
+| 0.14 | Open control packs | Reproduce application decisions from data-only examples |
 | 1.0 | Stable contracts and upgrade documentation | Clean installation and migration rehearsed on supported platforms |
 
 ### Component progress

@@ -185,6 +185,9 @@ def test_a_baseline_suppresses_what_was_already_accepted(evil, tmp_path, capsys)
     out, err = capsys.readouterr()
     assert "no findings" in out
     assert "suppressed 1 finding" in err
+    assert main(["scan", str(evil), "--baseline", str(marks), "-f", "json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["summary"]["suppressed"] == 1 and not result["findings"]
 
 
 def test_a_baseline_says_so_even_when_it_suppresses_nothing(clean, tmp_path, capsys):
@@ -193,8 +196,10 @@ def test_a_baseline_says_so_even_when_it_suppresses_nothing(clean, tmp_path, cap
     marks = tmp_path / "baseline.json"
     main(["scan", str(clean), "--save-baseline", str(marks)])
     capsys.readouterr()
-    main(["scan", str(clean), "--baseline", str(marks)])
-    assert "suppressed 0 finding" in capsys.readouterr().err
+    assert main(["scan", str(clean), "--baseline", str(marks), "-f", "json"]) == 0
+    out, err = capsys.readouterr()
+    assert "suppressed 0 finding" in err
+    assert json.loads(out)["summary"]["suppressed"] == 0
 
 
 def test_a_baseline_survives_an_offset_change(evil, tmp_path):
@@ -230,8 +235,10 @@ def test_corpus_takes_a_baseline_too(tmp_path, capsys):
     marks = tmp_path / "baseline.json"
     assert main(["corpus", str(doc), "--save-baseline", str(marks)]) == 1
     capsys.readouterr()
-    assert main(["corpus", str(doc), "--baseline", str(marks)]) == 0
-    assert "suppressed" in capsys.readouterr().err
+    assert main(["corpus", str(doc), "--baseline", str(marks), "-f", "json"]) == 0
+    out, err = capsys.readouterr()
+    assert "suppressed" in err
+    assert json.loads(out)["summary"]["suppressed"] > 0
 
 
 def test_rules_command_lists_every_rule_once(capsys):

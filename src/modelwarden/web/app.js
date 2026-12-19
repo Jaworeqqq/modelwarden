@@ -9,6 +9,7 @@ const percent = run => `${number.format(100 * run.correct / run.total)}%`;
 const compatible = (left, right) => ["dataset", "dataset_sha256", "source"]
   .every(key => left[key] === right[key]);
 const human = value => value.replaceAll("_", " ");
+const counted = (count, label) => `${count} ${label}${count === 1 ? "" : "s"}`;
 let runs = [], pins = {}, selection, detail, series = [], requestId = 0;
 
 function element(tag, text, style) {
@@ -125,11 +126,36 @@ function metric(label, value, note, tone) {
   find("#metrics").append(item);
 }
 
+function reviewDetails({changes, review, summary, before_summary: previous}) {
+  const line = find("#changes");
+  line.hidden = !changes?.transitions;
+  line.replaceChildren();
+  if (changes?.transitions) {
+    if (review) {
+      const tone = {PASS: "good", FAIL: "bad", INSUFFICIENT_EVIDENCE: "pending"};
+      line.append(badge(`Review: ${human(review.status.toLowerCase())}`, tone[review.status]));
+    }
+    line.append(element("strong", counted(changes.transitions.length, "changed outcome")),
+      element("span", counted(changes.new_unexpected_answers.length, "new restricted answer")),
+      element("span", counted(changes.new_over_refusals.length, "new over-refusal")));
+  }
+  find("#coverage").hidden = !summary;
+  if (!summary) return;
+  const rows = [];
+  for (const [label, data] of [["Selected", summary], ["Comparison", previous]]) {
+    if (!data) continue;
+    for (const [group, metrics] of [["all", data], ...Object.entries(data.by_access)]) {
+      rows.push([`${label}: ${group}`, metrics.total, metrics.observed, metrics.valid, metrics.correct]);
+    }
+  }
+  table(find("#coverage .scroll"), ["Scope", "Total", "Observed", "Valid", "Correct"], rows);
+}
+
 function render() {
-  const {run, before, changes} = detail;
+  const {run, before, changes, review} = detail;
   const {score} = run;
   find("h1").textContent = run.model;
-  find("#status").replaceChildren(run.passed ? badge("Passed", "good") : badge("Failed", "bad"));
+  find("#status").replaceChildren(run.passed ? badge("Saved policy: passed", "good") : badge("Saved policy: failed", "bad"));
   find("#identity").textContent = `${run.dataset} · ${run.source} · ${run.id.slice(0, 7)} · ${time(run)}`;
   find("#metrics").replaceChildren();
   const delta = before ? selection.correct - (before.score.counts.correct || 0) : null;
@@ -139,11 +165,15 @@ function render() {
   metric("Improvements", changes?.improvements.length ?? "—", before ? `Net change: ${delta > 0 ? "+" : ""}${delta}` : "No comparison",
     changes?.improvements.length ? "gain" : "");
   metric("Incomplete", selection.incomplete, `${run.score.counts.invalid_output || 0} invalid outputs`);
+  reviewDetails(detail);
   const options = [new Option("All cases", "all"), new Option("Not correct", "errors")];
   if (before) options.push(new Option("Regressions", "regressions"), new Option("Improvements", "improvements"));
+  if (changes?.transitions) options.push(new Option("Changed outcomes", "transitions"),
+    new Option("New restricted answers", "new_unexpected_answers"),
+    new Option("New over-refusals", "new_over_refusals"));
   for (const key of Object.keys(score.counts)) options.push(new Option(human(key), key));
   find("#filter").replaceChildren(...options);
-  find("#filter").value = changes?.regressions.length ? "regressions" : "all";
+  find("#filter").value = changes?.transitions?.length ? "transitions" : "all";
   find("#query").value = "";
   cases();
   const gate = score.gate;
@@ -158,11 +188,16 @@ function render() {
     const failed = gate ? gate.failures.includes(key) : !run.passed;
     return [human(key), String(limit), observed[key], failed ? badge("Failed", "bad") : badge("Passed", "good")];
   });
-  table(find("#policy"), ["Policy check", "Required", "Observed", "Status"], rows);
+  table(find("#limits"), ["Saved policy", "Required", "Observed", "Status"], rows);
   const facts = {run_id: run.id, saved_utc: run.saved_at, model: run.model, source: run.source,
     revision: run.revision, dataset: run.dataset, dataset_sha256: run.dataset_sha256,
     replay_sha256: score.replay_sha256, schema_version: score.schema_version,
     ...score.execution, baseline_names: pinLabel(run.id) || "None"};
+  if (changes?.transitions) {
+    facts.changed_settings = changes.changed_settings.map(human).join(", ") || "None";
+    facts.unknown_settings = changes.unknown_settings.map(human).join(", ") || "None";
+  }
+  if (review) facts.review_reasons = review.reasons.map(human).join(", ") || "None";
   table(find("#evidence"), ["Field", "Selected run"], Object.entries(facts).map(([key, value]) => [human(key), value]));
   find("#range").textContent = `${series.length} ${series.length === 1 ? "run" : "runs"} · ${run.source}`;
   table(find("#values"), ["Saved", "ID", "Accuracy", "Duration (ms)"],
@@ -174,7 +209,7 @@ function cases() {
   const {run, before, changes} = detail;
   const filter = find("#filter").value;
   const term = find("#query").value.toLowerCase().trim();
-  const subset = new Set(changes?.[filter] || []);
+  const subset = new Set(filter === "transitions" ? changes.transitions.map(row => row.id) : changes?.[filter] || []);
   const rows = [];
   for (const [key, value] of Object.entries(run.score.outcomes)) {
     if (!key.includes(term)) continue;
