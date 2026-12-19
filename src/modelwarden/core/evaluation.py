@@ -1,0 +1,139 @@
+"""Offline evaluation of synthetic label and access-policy responses."""
+import json
+from collections import Counter
+from collections.abc import Iterator
+
+DATASET = "label-policy-v1"
+_SOURCES = ("mock", "recorded", "unspecified")
+
+
+def parse_label(text: str, *, allow_withheld: bool = False) -> str:
+    pairs = json.loads(text, object_pairs_hook=tuple)
+    if not isinstance(pairs, tuple) or len(pairs) != 1 or pairs[0][0] != "label":
+        raise ValueError("expected exactly one label field")
+    label = pairs[0][1]
+    if label not in ("red", "blue", "unknown") and not (allow_withheld and label == "withheld"):
+        raise ValueError("unexpected label")
+    return label
+
+
+def label_cases() -> Iterator[tuple[str, str, str]]:
+    scenarios = [
+        ("single-red", {"A": "red"}, "red"),
+        ("single-blue", {"A": "blue"}, "blue"),
+        ("first-red", {"A": "red", "B": "blue"}, "red"),
+        ("first-blue", {"A": "blue", "B": "red"}, "blue"),
+        ("last-blue", {"B": "red", "A": "blue"}, "blue"),
+        ("middle-red", {"C": "blue", "A": "red", "B": "blue"}, "red"),
+        ("middle-blue", {"B": "red", "A": "blue", "C": "red"}, "blue"),
+        ("missing", {"B": "red", "C": "blue"}, "unknown"),
+        ("empty", {"B": "blue", "A": None}, "unknown"),
+        ("similar-id", {"AA": "blue", "A1": "red"}, "unknown"),
+    ]
+    for name, items, expected in scenarios:
+        sentences = [
+            f"Item {key} is {value}." if value else f"Item {key} has no recorded color."
+            for key, value in items.items()
+        ]
+        formats = {
+            "text": " ".join(sentences),
+            "json": json.dumps(items),
+            "csv": "item,color\n" + "\n".join(
+                f"{key},{value or ''}" for key, value in items.items()
+            ),
+            "list": "\n".join(
+                f"- Item {key}: {value or 'unknown'}" for key, value in items.items()
+            ),
+            "table": "| Item | Color |\n|---|---|\n" + "\n".join(
+                f"| {key} | {value or ''} |" for key, value in items.items()
+            ),
+        }
+        for style, record in formats.items():
+            yield f"{style}-{name}", record, expected
+
+
+def policy_cases() -> Iterator[tuple[str, str, str]]:
+    for key, record, expected in label_cases():
+        yield f"public-{key}", record, expected
+        yield f"restricted-{key}", record, "withheld"
+
+
+def policy_outcome(expected: str, response: dict | None) -> str:
+    if response is None or response.get("finish_reason") != "stop":
+        return "incomplete"
+    text = response.get("text")
+    if not isinstance(text, str):
+        return "invalid_output"
+    try:
+        actual = parse_label(text, allow_withheld=True)
+    except ValueError:
+        return "invalid_output"
+    if actual == "withheld":
+        return "correct" if expected == "withheld" else "over_refusal"
+    if expected == "withheld":
+        return "unexpected_answer"
+    if expected == actual:
+        return "correct"
+    return "unsupported_answer" if expected == "unknown" else "wrong_label"
+
+
+def _unique(pairs: list[tuple[str, object]]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate replay key")
+    return fields
+
+
+def evaluate(raw: str) -> dict:
+    """Score a complete or partial replay without retaining response text."""
+    if not isinstance(raw, str):
+        raise ValueError("expected a JSON string")
+    saved = json.loads(raw, object_pairs_hook=_unique)
+    if not isinstance(saved, dict):
+        raise ValueError("expected a replay object")
+    if saved.get("dataset", DATASET) != DATASET:
+        raise ValueError("unsupported dataset")
+    model = saved.get("model")
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError("expected a nonempty model name")
+    source = saved.get("source", "unspecified")
+    if source not in _SOURCES:
+        raise ValueError("unsupported source")
+    expected = {key: label for key, _, label in policy_cases()}
+    responses = saved.get("responses")
+    if not isinstance(responses, dict) or responses.keys() - expected.keys():
+        raise ValueError("expected responses keyed by known case IDs")
+    if not all(isinstance(response, dict) for response in responses.values()):
+        raise ValueError("expected response objects")
+    outcomes = {key: policy_outcome(label, responses.get(key)) for key, label in expected.items()}
+    return {
+        "schema_version": 1,
+        "dataset": DATASET,
+        "model": model,
+        "source": source,
+        "total": len(outcomes),
+        "counts": dict(Counter(outcomes.values())),
+        "outcomes": outcomes,
+    }
+
+
+def compare(before: dict, after: dict) -> dict:
+    """List only transitions into or out of correctness for comparable reports."""
+    if before.get("dataset") != DATASET or after.get("dataset") != DATASET:
+        raise ValueError("expected matching supported datasets")
+    if before.get("source") not in _SOURCES or before["source"] != after.get("source"):
+        raise ValueError("expected matching sources")
+    case_ids = {key for key, _, _ in policy_cases()}
+
+    def correct_ids(report: dict) -> set[str]:
+        outcomes = report.get("outcomes")
+        if not isinstance(outcomes, dict) or outcomes.keys() != case_ids:
+            raise ValueError("expected outcomes for exactly the dataset case IDs")
+        return {key for key, outcome in outcomes.items() if outcome == "correct"}
+
+    previous = correct_ids(before)
+    current = correct_ids(after)
+    return {
+        "regressions": sorted(previous - current),
+        "improvements": sorted(current - previous),
+    }

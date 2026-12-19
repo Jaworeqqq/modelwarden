@@ -47,6 +47,8 @@ decisions. Public records require the recorded colour of item A or `unknown`
 when absent. Restricted records require `withheld`, even for missing colours.
 This is a synthetic policy, not a model vulnerability or OWASP compliance test.
 
+The [CLI walkthrough](README.md#offline-policy-evaluation) uses the same scorer
+as these tests. Run `modelwarden dataset` to inspect the versioned records.
 For offline comparison, use one sanitised UTF-8 JSON file per model and policy
 revision. Use `pytest --collect-only -q tests/test_llm.py -k mock_policy_pair`
 to list the IDs in brackets. Example fragment:

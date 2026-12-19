@@ -43,4 +43,8 @@ jobs:
             version=$("$bin/python" -I -c 'from importlib.metadata import version; print(version("modelwarden"))')
             test "$("$bin/modelwarden" --version)" = "modelwarden $version"
             "$bin/modelwarden" doctor --json | "$bin/python" -I -m json.tool
+            sample="$GITHUB_WORKSPACE/examples/policy-replay.json"
+            "$bin/modelwarden" evaluate "$sample" --min-correct 2
+            "$bin/modelwarden" report "$sample" -o report.html
+            grep -q 'sample-only' report.html
           done

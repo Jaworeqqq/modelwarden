@@ -5,6 +5,11 @@ cadence.
 
 ## Unreleased
 
+- Added `dataset`, `evaluate`, `compare`, `history` and `report` for offline
+  policy replays. Shared scoring keeps all 100 cases in the denominator.
+  Console, JSON, CSV and standalone HTML exports omit raw response text.
+- Added an [OWASP control matrix](docs/control-matrix.md) distinguishing
+  test evidence from unmeasured deployment properties.
 - Added mock policy scoring and offline replay for 50 public/restricted pairs.
   Missing responses remain in the denominator and count as incomplete.
 - Added 50 in-memory chat client tests and two synthetic JSON/SARIF checks

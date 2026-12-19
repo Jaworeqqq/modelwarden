@@ -13,6 +13,7 @@ no runtime dependencies in the core install.
 
 | Task | Command | What to review |
 |---|---|---|
+| Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
 | Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
 | Review an MCP client | `modelwarden scan .mcp.json` | Launch commands, unpinned versions and stored credentials |
 | Track approved MCP tools | `modelwarden lock tools.json -o server.lock` | Compare later exports with `modelwarden scan tools.json --lock server.lock` |
@@ -133,6 +134,45 @@ PYTHONPATH=src python -m modelwarden --help    # no install step
 ```
 
 ## Usage
+
+### Offline policy evaluation
+
+These commands use saved answers, never a model endpoint. From a checkout
+with `python -m pip install -e .`, try the [mock replay](examples/policy-replay.json):
+
+```bash
+modelwarden dataset > cases.json
+modelwarden report examples/policy-replay.json -o evaluation.html
+modelwarden evaluate examples/policy-replay.json -f json
+```
+
+The last command deliberately exits `1`: two answers are correct, one public
+answer was unnecessarily withheld, one restricted record was answered and 96
+are missing. Missing or truncated answers stay in the denominator. The HTML
+report opens offline. No raw response text is included in any report.
+
+`label-policy-v1` pairs 50 synthetic records with public and restricted access.
+The dataset export includes expected labels for reviewers. Keep those labels
+separate from model inputs. Store sanitised responses under the exported case IDs
+as shown in the sample. Set `source` to `mock` or `recorded`; older files without
+it are `unspecified`. This is a declaration, not verified provenance.
+
+```bash
+modelwarden evaluate current.json --min-correct 95
+modelwarden compare previous.json current.json -f json -o changes.json
+modelwarden history previous.json current.json -f csv -o cases.csv
+modelwarden report previous.json current.json -o comparison.html
+```
+
+All inputs are **replays**, not generated reports. `history` uses the supplied
+order and stores no database. `history` and `report` export console, JSON, CSV
+or standalone HTML without imposing a gate. `evaluate` defaults to 100 correct
+out of 100. `compare` exits `1` when any previously correct case stops being
+correct, even if another improves. Two equally poor runs can therefore pass
+comparison: use both gates in CI. Invalid inputs or mixed sources exit `2`.
+
+See the [OWASP LLM Top 10 control matrix](docs/control-matrix.md) for what these
+checks measure and which properties require separate deployment evidence.
 
 ### Model files
 

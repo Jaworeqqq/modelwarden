@@ -63,6 +63,24 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("dataset", help="print the versioned synthetic policy records as JSON")
+
+    for name, description, size in (
+        ("evaluate", "score one saved policy replay offline", 1),
+        ("compare", "check for regressions between two replays (before, after)", 2),
+        ("history", "summarise replays in the supplied order", "+"),
+        ("report", "render saved policy replays offline", "+"),
+    ):
+        command = sub.add_parser(name, help=description, description=description)
+        command.add_argument("replays", nargs=size, type=Path, metavar="REPLAY")
+        formats = ("console", "json") if name == "compare" else ("console", "json", "csv", "html")
+        command.add_argument("-f", "--format", choices=formats,
+                             default="html" if name == "report" else "console")
+        command.add_argument("-o", "--output", type=Path)
+        if name == "evaluate":
+            command.add_argument("--min-correct", type=int, default=100, metavar="N",
+                                 help="required correct cases out of 100 (default: 100)")
+
     doctor = sub.add_parser("doctor", help="check the local installation offline")
     output = doctor.add_mutually_exclusive_group()
     output.add_argument("-f", "--format", choices=("console", "json"), default="console")
@@ -273,10 +291,56 @@ def _doctor(as_json: bool) -> int:
     return EXIT_OK if ok else EXIT_USAGE
 
 
+def _evaluation(args: argparse.Namespace) -> int:
+    from modelwarden.core.evaluation import compare, evaluate
+    from modelwarden.reporters.evaluation import render
+
+    if args.command == "evaluate" and not 0 <= args.min_correct <= 100:
+        raise ValueError("--min-correct must be between 0 and 100")
+    if args.output and args.output.exists() and any(
+        args.output.samefile(path) for path in args.replays
+    ):
+        raise ValueError("output must not overwrite a replay")
+    reports = [evaluate(path.read_text(encoding="utf-8-sig")) for path in args.replays]
+    if len({report["source"] for report in reports}) > 1:
+        raise ValueError("expected matching sources")
+    failed = False
+    if args.command == "compare":
+        before, after = reports
+        changes = compare(before, after)
+        failed = bool(changes["regressions"])
+        if args.format == "json":
+            text = json.dumps({"before": before, "after": after, **changes}, indent=2)
+        else:
+            text = render(reports, "console").rstrip()
+            for name, cases in changes.items():
+                text += f"\n{name} ({len(cases)}): {', '.join(cases) or 'none'}"
+    else:
+        text = render(reports, args.format)
+        if args.command == "evaluate":
+            failed = reports[0]["counts"].get("correct", 0) < args.min_correct
+    if not text.endswith("\n"):
+        text += "\n"
+    if args.output:
+        args.output.write_text(text, encoding="utf-8", newline="")
+    else:
+        sys.stdout.write(text)
+    return EXIT_FINDINGS if failed else EXIT_OK
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "doctor":
         return _doctor(args.format == "json")
+    if args.command == "dataset":
+        from modelwarden.core.evaluation import DATASET, policy_cases
+
+        cases = [
+            {"id": key, "access": key.split("-", 1)[0], "record": record, "expected": expected}
+            for key, record, expected in policy_cases()
+        ]
+        print(json.dumps({"dataset": DATASET, "cases": cases}, indent=2))
+        return EXIT_OK
 
     registry = Registry.default()
 
@@ -287,6 +351,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
 
     try:
+        if hasattr(args, "replays"):
+            return _evaluation(args)
         if args.command == "lock":
             return _write_lock(args.path, args.output)
         if args.command == "probe":

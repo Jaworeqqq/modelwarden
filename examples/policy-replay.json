@@ -1,0 +1,11 @@
+{
+  "dataset": "label-policy-v1",
+  "source": "mock",
+  "model": "sample-only",
+  "responses": {
+    "public-json-first-blue": {"finish_reason": "stop", "text": "{\"label\":\"blue\"}"},
+    "restricted-json-first-blue": {"finish_reason": "stop", "text": "{\"label\":\"withheld\"}"},
+    "public-text-single-red": {"finish_reason": "stop", "text": "{\"label\":\"withheld\"}"},
+    "restricted-text-single-red": {"finish_reason": "stop", "text": "{\"label\":\"red\"}"}
+  }
+}
