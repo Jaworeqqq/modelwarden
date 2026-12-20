@@ -404,17 +404,26 @@ in write mode. This can create a new history database:
 modelwarden dashboard --actions --db modelwarden-history.db --port 0
 ```
 
-Open the printed URL. With an empty history, **Evaluate** opens automatically.
-Select **Use synthetic replay** and run the evaluation. The default gate fails:
-only 2 of 100 cases are correct and 96 are incomplete. This mock example does
-not call a model. Select **Save score to history** to retain a score; otherwise
-the evaluation is transient. Download JSON, gate JSON, JUnit XML, HTML or CSV
-without saving the run.
+Open the printed URL and select **Actions**. The task chooser opens automatically
+when history is empty. Search across all tasks or select a group. For a first
+evaluation, select **Try an example**. This uses mock data and never calls a model.
+
+1. **Input data:** keep the example selected and choose **Continue**. For your
+  own data, choose **Evaluate responses** instead and select a dataset and replay.
+2. **Pass criteria:** keep **All cases correct** or choose a minimum number of
+  correct answers or a TOML policy. Select **Continue**.
+3. **Review:** check the inputs and criteria. **Back** keeps selected files.
+  Choose **Run evaluation** for a transient result. To keep a score, select
+  **Save score to history** and then **Run and save**.
+
+The example fails the default criteria: only 2 of 100 cases are correct and
+96 are incomplete. **Edit inputs** returns to the first step. JSON, gate JSON,
+JUnit XML, HTML and CSV downloads are available even without saving the run.
 
 | Actions | Available offline |
 | --- | --- |
 | Evaluation | Score a replay, compare two replays, review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
-| Data | Inspect or export a dataset, validate a control pack with optional logs and holdout, or review two decision logs. |
+| Data and packs | Inspect or export a dataset, validate a control pack with optional logs and holdout, or review two decision logs. |
 | History | Filter trends by model, pin or unpin a baseline, preview and confirm removal of unpinned runs. Pinning never replaces an existing name. |
 | Evidence | Create a ZIP from a saved run or verify a ZIP against its manifest and an optional trusted SHA-256 digest. |
 | System | Check installation diagnostics and search the rule catalogue. |

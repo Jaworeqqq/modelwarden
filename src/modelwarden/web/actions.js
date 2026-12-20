@@ -1,27 +1,33 @@
 "use strict";
 
 const operations = [
-  ["Evaluation", "evaluate", "Evaluate", "Run evaluation", "dataset replay gate save"],
-  ["Evaluation", "compare", "Compare", "Compare replays", "dataset before after profile"],
-  ["Evaluation", "review", "Policy review", "Review policy", "dataset before after profile!"],
-  ["Evaluation", "consistency", "Consistency", "Check consistency", "dataset before after"],
-  ["Evaluation", "breakdown", "Breakdown", "Show breakdown", "dataset replay"],
-  ["Evaluation", "stream", "Stream", "Score JSONL", "cases replay"],
-  ["Data", "dataset", "Datasets", "Validate dataset", "dataset"],
-  ["Data", "validate-pack", "Validate pack", "Validate pack", "pack before? after? holdout"],
-  ["Data", "review-pack", "Review pack", "Review pack", "pack before after"],
-  ["History", "trends", "Run trends", "Show trends", "model"],
-  ["History", "pin", "Pin baseline", "Pin baseline", "run name"],
-  ["History", "unpin", "Unpin baseline", "Unpin baseline", "baseline"],
-  ["History", "prune", "Clean history", "Preview removal", "keep"],
-  ["Evidence", "bundle", "Create bundle", "Create bundle", "run"],
-  ["Evidence", "verify", "Verify bundle", "Verify integrity", "archive digest"],
-  ["System", "doctor", "Diagnostics", "Check installation", ""],
-  ["System", "rules", "Rules", "List rules", ""]
+  ["Evaluation", "evaluate", "Evaluate responses", "Run evaluation", "dataset replay|gate|save", "One replay or example data"],
+  ["Evaluation", "compare", "Compare two runs", "Compare runs", "dataset|before after|profile?", "Regressions and improvements"],
+  ["Evaluation", "review", "Review a policy", "Review policy", "dataset|before after|profile", "Two replays and a TOML policy"],
+  ["Evaluation", "consistency", "Check consistency", "Check consistency", "dataset|before after", "Two runs of the same model"],
+  ["Evaluation", "breakdown", "View a score breakdown", "Show breakdown", "dataset|replay", "Results by group and language"],
+  ["Evaluation", "stream", "Score a JSONL stream", "Score JSONL", "cases replay", "Ordered cases and responses"],
+  ["Data and packs", "dataset", "Check a dataset", "Validate dataset", "dataset", "Built-in or custom cases"],
+  ["Data and packs", "validate-pack", "Validate a control pack", "Validate pack", "pack|before? after? holdout?", "Pack, optional logs and holdout"],
+  ["Data and packs", "review-pack", "Review a control pack", "Review pack", "pack|before after", "Pack and two decision logs"],
+  ["History", "trends", "View run trends", "Show trends", "model", "Accuracy over time"],
+  ["History", "pin", "Pin a baseline", "Pin baseline", "run name", "A saved run as a reference"],
+  ["History", "unpin", "Unpin a baseline", "Unpin baseline", "baseline", "Remove the reference, keep the run"],
+  ["History", "prune", "Clean up history", "Preview removal", "keep", "Preview old, unpinned runs"],
+  ["Evidence", "bundle", "Create an evidence bundle", "Create bundle", "run", "Saved run as a ZIP file"],
+  ["Evidence", "verify", "Verify an evidence bundle", "Verify integrity", "archive|digest", "ZIP manifest and optional SHA-256"],
+  ["System", "doctor", "Check installation", "Check installation", "", "Python and package diagnostics"],
+  ["System", "rules", "Browse rules", "List rules", "", "Rule catalogue and severity"]
 ];
 const workspace = find("#workspace"), form = find("#action-form"), fields = find("#action-fields");
-const output = find("#action-output"), message = find("#action-message"), picker = find("#action-select");
-let builtins = [], pending = false, downloads = [];
+const output = find("#action-output"), message = find("#action-message");
+const categories = find("#category-select"), searchTasks = find("#task-search");
+let builtins = [], pending = false, downloads = [], step = 0, activeAction;
+const stepNames = {
+  "dataset replay": "Input data", dataset: "Dataset", replay: "Responses", gate: "Pass criteria",
+  save: "Review", "before after": "Two runs", profile: "Policy", "profile?": "Optional policy",
+  pack: "Control pack", "before? after? holdout?": "Optional checks", archive: "Bundle", digest: "Trusted digest"
+};
 
 function clearResult() {
   for (const url of downloads) URL.revokeObjectURL(url);
@@ -38,7 +44,7 @@ function field(title, name, type = "text", required = true) {
   node.name = name;
   node.required = required;
   label.append(node);
-  fields.append(label);
+  fields.lastElementChild.append(label);
   return node;
 }
 
@@ -56,17 +62,18 @@ function fileField(name, label, extension, required = true) {
 function addField(key, action) {
   if (key === "dataset") {
     const menu = field("Dataset", key, "select");
-    for (const name of builtins) menu.add(new Option(name, name));
+    const labels = {"label-policy-v1": "Label policy (100 cases)", "multilingual-label-v1": "Multilingual labels"};
+    for (const name of builtins) menu.add(new Option(labels[name] || name, name));
     menu.add(new Option("Custom dataset", "upload"));
     const cases = fileField("cases", "Cases", ".json,.jsonl");
     menu.onchange = () => toggle(cases, menu.value === "upload");
     menu.onchange();
   } else if (key === "gate") {
-    const menu = field("Quality gate", key, "select");
+    const menu = field("Required for a pass", key, "select");
     menu.add(new Option("All cases correct", "all"));
-    menu.add(new Option("Minimum correct", "minimum"));
-    menu.add(new Option("Policy profile", "profile"));
-    const minimum = field("Minimum correct", "minimum", "number");
+    menu.add(new Option("Minimum number of correct answers", "minimum"));
+    menu.add(new Option("Custom policy (.toml)", "profile"));
+    const minimum = field("Minimum correct answers", "minimum", "number");
     minimum.min = 0;
     const profile = fileField("profile", "Profile", ".toml");
     menu.onchange = () => {
@@ -79,7 +86,10 @@ function addField(key, action) {
     save.parentElement.className = "check";
     const revision = field("Revision (optional)", "revision", "text", false);
     revision.maxLength = 160;
-    save.onchange = () => toggle(revision, save.checked);
+    save.onchange = () => {
+      toggle(revision, save.checked);
+      find("#execute").textContent = save.checked ? "Run and save" : "Run evaluation";
+    };
     save.onchange();
   } else if (key === "run") {
     const menu = field("Saved run", "id", "select");
@@ -105,46 +115,91 @@ function addField(key, action) {
   } else if (key === "digest") {
     field("Trusted SHA-256 (optional)", key, "text", false).pattern = "[a-fA-F0-9]{64}";
   } else {
-    const name = key.replace(/[?!]/, "");
+    const name = key.replace("?", "");
     const extension = action === "stream" ? ".jsonl" : {profile: ".toml", archive: ".zip"}[name] || ".json";
-    const titles = {before: "Before", after: "After", profile: "Profile", replay: "Replay",
+    const log = action.endsWith("pack") ? "decision log" : "replay";
+    const titles = {before: `Earlier ${log}`, after: `Later ${log}`, profile: "Policy profile", replay: "Model responses · replay",
       cases: "Cases", archive: "Evidence bundle", pack: "Control pack", holdout: "Holdout pack"};
-    const optional = key.endsWith("?") || name === "holdout" || (name === "profile" && action === "compare");
-    const upload = fileField(name, titles[name], extension, !optional);
+    const upload = fileField(name, titles[name], extension, !key.endsWith("?"));
     if (name === "replay" && action === "evaluate") {
-      const sample = field("Use synthetic replay · 100 cases", "sample", "checkbox", false);
+      const sample = field("Use example data · 4 mock responses for 100 cases", "sample", "checkbox", false);
       sample.parentElement.className = "check";
+      fields.lastElementChild.prepend(sample.parentElement);
       sample.onchange = () => {
         toggle(upload, !sample.checked);
-        const dataset = form.elements.dataset;
-        if (sample.checked) {
-          dataset.value = builtins[0];
-          dataset.onchange();
-        }
-        dataset.disabled = sample.checked;
+        toggle(form.elements.dataset, !sample.checked);
+        toggle(form.elements.cases, !sample.checked && form.elements.dataset.value === "upload");
       };
     }
   }
 }
 
-function chooseAction(name) {
-  if (pending) return;
+function showStep(index) {
+  step = index;
   clearResult();
-  picker.value = name;
-  const [, , title, command, keys] = operations.find(item => item[1] === name);
-  find("#action-title").textContent = title;
-  find("#execute").textContent = command;
-  fields.replaceChildren();
-  if (keys) for (const key of keys.split(" ")) addField(key, name);
-  for (const button of document.querySelectorAll("#action-list button")) {
-    button.setAttribute("aria-pressed", String(button.value === name));
+  form.hidden = false;
+  find("#result-controls").hidden = true;
+  const pages = Array.from(fields.children);
+  const current = pages[step];
+  const title = find("#step-title");
+  const progress = find("#steps");
+  progress.hidden = pages.length < 2;
+  progress.replaceChildren();
+  pages.forEach((page, position) => {
+    page.hidden = position !== step;
+    const item = element("li", page.dataset.title, position < step ? "complete" : "");
+    if (position === step) item.setAttribute("aria-current", "step");
+    progress.append(item);
+  });
+  title.textContent = `Step ${step + 1} of ${pages.length}: ${current.dataset.title}`;
+  title.hidden = progress.hidden;
+  find("#back").hidden = !step;
+  find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
+  if (current.querySelector("dl")) {
+    const controls = form.elements;
+    controls.save.onchange();
+    const sample = controls.sample.checked;
+    const summary = current.querySelector("dl");
+    summary.replaceChildren();
+    const dataset = controls.dataset.value === "upload" ? controls.cases.files[0]?.name : controls.dataset.value;
+    const values = [
+      ["Dataset", sample ? "label-policy-v1" : dataset],
+      ["Replay", sample ? "Example · 4 responses for 100 cases" : controls.replay.files[0].name],
+      ["Pass criteria", {all: "All cases correct", minimum: `At least ${controls.minimum.value} correct`, profile: controls.profile.files[0]?.name}[controls.gate.value]]
+    ];
+    for (const [name, value] of values) summary.append(element("dt", name), element("dd", value));
   }
   find(".action-body").scrollTop = 0;
+  if (workspace.open) (title.hidden ? find("#action-title") : title).focus();
+}
+
+function chooseAction(name, example = false) {
+  if (pending) return;
+  activeAction = name;
+  find("#task-picker").hidden = true;
+  find(".action-body").hidden = false;
+  find("#all-tasks").hidden = false;
+  const [, , title, command, keys] = operations.find(item => item[1] === name);
+  find("#action-title").textContent = title;
+  find("#execute").dataset.command = command;
+  fields.replaceChildren();
+  for (const group of keys.split("|")) {
+    const page = element("div", null, "step-fields");
+    page.dataset.title = stepNames[group] || title;
+    fields.append(page);
+    if (group === "save") page.append(element("dl"));
+    if (group) for (const key of group.split(" ")) addField(key, name);
+  }
+  if (example) form.elements.sample.click();
+  showStep(0);
+  if (!keys) submitAction(name);
 }
 
 function openActions(names) {
   builtins = names;
-  chooseAction("evaluate");
+  categories.selectedIndex = 0;
+  searchTasks.value = "";
+  showTasks();
   workspace.showModal();
 }
 
@@ -168,6 +223,10 @@ function displayResult(action, result, submitted) {
   if (action === "verify") label = report.digest_checked ? "Digest and manifest verified" : "Manifest verified";
   heading.append(badge(label, action === "compare" && !report.after.gate && status === "PASS" ? "" : tone[status] || "good"));
   output.append(heading);
+  if (action === "evaluate") {
+    const summary = fields.querySelector("dl");
+    output.append(element("p", `Pass criteria: ${summary.lastElementChild.textContent} · ${result.run_id ? "Saved to history" : "Not saved"}`, "meta"));
+  }
   if (result.run_id) {
     const view = element("button", `View run ${result.run_id.slice(0, 7)}`);
     view.onclick = () => workspace.close();
@@ -244,7 +303,13 @@ function displayResult(action, result, submitted) {
     output.append(grid);
   }
   const reasons = result.gate?.failures || report.reasons || report.after?.gate?.failures;
-  if (reasons?.length) output.append(element("p", reasons.map(human).join(", "), "failure"));
+  for (const reason of reasons || []) {
+    const check = result.gate?.checks?.[reason];
+    const labels = {min_correct: "Correct answers", max_incomplete: "Incomplete cases", max_unexpected_answer: "Unexpected answers"};
+    const threshold = reason.startsWith("min_") ? "minimum" : "maximum";
+    const explanation = check ? `${labels[reason] || human(reason)}: ${check.observed} (${threshold} ${check.limit})` : human(reason);
+    output.append(element("p", explanation, "failure"));
+  }
   const links = element("div", null, "line downloads");
   download(links, "Report JSON", `${action}.json`, report);
   if (result.dataset) download(links, "Cases JSON", "cases.json", result.dataset);
@@ -258,7 +323,15 @@ function displayResult(action, result, submitted) {
   raw.append(element("summary", "Report details"), element("pre", JSON.stringify(report, null, 2)));
   output.append(links, raw);
   output.hidden = false;
-  output.scrollIntoView({block: "nearest"});
+  form.hidden = true;
+  find("#steps").hidden = true;
+  const title = find("#step-title");
+  title.textContent = action === "prune" && !report.applied ? "Review removal" : "Results";
+  title.hidden = false;
+  find("#result-controls").hidden = false;
+  find("#edit-action").hidden = !fields.querySelector("input, select") || ["pin", "unpin"].includes(action) || report.applied === true;
+  find(".action-body").scrollTop = 0;
+  title.focus();
 }
 
 async function inputs(values) {
@@ -277,9 +350,11 @@ async function inputs(values) {
       } else {
         const bytes = await value.arrayBuffer();
         data[key] = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes);
-        if (["pack", "holdout"].includes(key) || picker.value.endsWith("pack")) data[key] = data[key].replace(/^\uFEFF/, "");
+        if (activeAction.endsWith("pack")) data[key] = data[key].replace(/^\uFEFF/, "");
       }
-      if (key === "cases" && picker.value !== "stream") data.dataset = value.name.toLowerCase().endsWith(".jsonl") ? "jsonl" : "json";
+      if (key === "cases" && activeAction !== "stream") {
+        data.dataset = value.name.toLowerCase().endsWith(".jsonl") ? "jsonl" : "json";
+      }
     } else if (key === "sample") {
       const answer = label => ({finish_reason: "stop", text: JSON.stringify({label})});
       data.replay = JSON.stringify({model: "sample-only", source: "mock", responses: {
@@ -290,7 +365,7 @@ async function inputs(values) {
     else if (["minimum", "keep"].includes(key)) data[key] = Number(value);
     else if (key !== "gate" && value) data[key] = value;
   }
-  if (picker.value === "unpin") data.id = pins[data.name];
+  if (activeAction === "unpin") data.id = pins[data.name];
   return data;
 }
 
@@ -299,7 +374,7 @@ async function submitAction(action, confirmed) {
   pending = true;
   clearResult();
   const values = new FormData(form);
-  const controls = [fields, picker, ...workspace.querySelectorAll("button")];
+  const controls = [fields, ...workspace.querySelectorAll("button:enabled")];
   for (const control of controls) control.disabled = true;
   message.textContent = "Working…";
   try {
@@ -315,39 +390,88 @@ async function submitAction(action, confirmed) {
     if (!response.ok) throw new Error(result.error);
     if (result.run_id || ["pin", "unpin"].includes(action) || result.report.applied) {
       await refresh(result.run_id);
-      if (action === "unpin") {
-        fields.replaceChildren();
-        addField("baseline", action);
-      }
     }
     message.textContent = "";
     displayResult(action, result, data);
   } catch (error) {
     message.textContent = error.message;
+    if (confirmed) {
+      form.hidden = false;
+      find("#result-controls").hidden = true;
+    }
   } finally {
     for (const control of controls) control.disabled = false;
     pending = false;
   }
 }
 
-let group;
-for (const [category, name, title] of operations) {
-  if (group?.label !== category) {
-    group = element("optgroup");
-    group.label = category;
-    picker.append(group);
-    find("#action-list").append(element("h3", category));
+function listTasks() {
+  const query = searchTasks.value.trim().toLowerCase();
+  const list = find("#action-list");
+  list.replaceChildren();
+  for (const tab of find("#categories").children) {
+    tab.setAttribute("aria-pressed", String(!query && tab.value === categories.value));
   }
-  group.append(new Option(title, name));
-  const button = element("button", title);
-  button.value = name;
-  button.onclick = () => chooseAction(name);
-  find("#action-list").append(button);
+  categories.hidden = !!query;
+  for (const [category, name, title, , , detail] of operations) {
+    const match = [category, name, title, detail].join(" ").toLowerCase().includes(query);
+    if (query ? !match : category !== categories.value) continue;
+    const button = element("button");
+    button.value = name;
+    const needsRuns = ["pin", "bundle", "trends", "prune"].includes(name) && !runs.length;
+    const needsPins = name === "unpin" && !Object.keys(pins).length;
+    button.disabled = needsRuns || needsPins;
+    const info = needsRuns ? "No saved runs" : needsPins ? "No pinned baselines" : detail;
+    button.append(element("strong", title), element("span", info));
+    button.onclick = () => chooseAction(name);
+    list.append(button);
+  }
+  if (!list.children.length) list.append(element("p", "No matching tasks."));
+  list.scrollTop = 0;
 }
-form.onsubmit = event => { event.preventDefault(); submitAction(picker.value); };
+
+function showTasks() {
+  clearResult();
+  fields.replaceChildren();
+  find("#action-title").textContent = "Choose a task";
+  find("#all-tasks").hidden = true;
+  find(".action-body").hidden = true;
+  find("#task-picker").hidden = false;
+  listTasks();
+  if (workspace.open) find("#action-title").focus();
+}
+
+for (const category of new Set(operations.map(item => item[0]))) {
+  categories.add(new Option(category, category));
+  const tab = element("button", category);
+  tab.value = category;
+  tab.onclick = () => {
+    categories.value = category;
+    searchTasks.value = "";
+    listTasks();
+  };
+  find("#categories").append(tab);
+}
+searchTasks.oninput = listTasks;
+categories.onchange = listTasks;
+find("#all-tasks").onclick = showTasks;
+find("#example").onclick = () => chooseAction("evaluate", true);
+form.onsubmit = event => {
+  event.preventDefault();
+  if (pending) return;
+  for (const control of fields.children[step].querySelectorAll("input, select")) {
+    if (!control.reportValidity()) return;
+  }
+  if (step + 1 < fields.children.length) showStep(step + 1);
+  else submitAction(activeAction);
+};
 form.oninput = clearResult;
-picker.onchange = () => chooseAction(picker.value);
-find("#reset-action").onclick = () => chooseAction(picker.value);
+find("#back").onclick = () => showStep(step - 1);
+find("#edit-action").onclick = () => {
+  if (form.elements.save?.checked) form.elements.save.click();
+  showStep(0);
+};
+find("#finish").onclick = () => workspace.close();
 find("#close-actions").onclick = () => workspace.close();
 workspace.oncancel = event => { if (pending) event.preventDefault(); };
 workspace.onclose = () => { fields.replaceChildren(); clearResult(); };

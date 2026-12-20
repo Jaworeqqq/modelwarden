@@ -62,23 +62,37 @@
   </main>
   <dialog id="workspace" aria-labelledby="action-title">
     <div class="action-head">
-      <h2 id="action-title">Actions</h2>
+      <button id="all-tasks" hidden>All tasks</button>
+      <h2 id="action-title" tabindex="-1">Choose a task</h2>
       <button id="close-actions" aria-label="Close actions" title="Close">&times;</button>
     </div>
-    <div class="action-layout">
-      <nav id="action-list" aria-label="Offline actions"></nav>
-      <div class="action-body">
-        <select id="action-select" aria-label="Action"></select>
-        <form id="action-form">
+    <div id="task-picker">
+      <div class="line task-tools">
+        <input type="search" id="task-search" aria-label="Search all tasks" placeholder="Search all tasks">
+        <button id="example" class="primary">Try an example</button>
+      </div>
+      <div class="action-layout">
+        <nav id="categories" aria-label="Task groups"></nav>
+        <select id="category-select" aria-label="Task group"></select>
+        <nav id="action-list" aria-label="Offline actions"></nav>
+      </div>
+    </div>
+    <div class="action-body" hidden>
+        <ol id="steps" aria-label="Progress"></ol>
+        <h3 id="step-title" tabindex="-1"></h3>
+        <form id="action-form" novalidate>
           <fieldset id="action-fields"></fieldset>
-          <div class="line">
+          <div class="line step-controls">
+            <button id="back" type="button">Back</button>
             <button class="primary" id="execute" type="submit"></button>
-            <button id="reset-action" type="button">Reset</button>
           </div>
         </form>
         <p id="action-message" role="status"></p>
         <section id="action-output" aria-live="polite" hidden></section>
-      </div>
+        <div id="result-controls" class="line step-controls" hidden>
+          <button id="edit-action" type="button">Edit inputs</button>
+          <button id="finish" type="button" class="primary">Done</button>
+        </div>
     </div>
   </dialog>
 </body>

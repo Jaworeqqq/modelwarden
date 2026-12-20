@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- Simplified the dashboard with searchable task groups, guided inputs, a mock
+  example and an explicit review step before saving evaluation scores.
 - Added [offline dashboard actions](README.md#local-dashboard) for evaluation,
   policy and pack review, data checks, history management, evidence bundles,
   diagnostics and rule search. `dashboard` stays read-only unless started with
