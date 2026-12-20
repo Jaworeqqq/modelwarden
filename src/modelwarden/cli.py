@@ -95,8 +95,10 @@ def build_parser() -> argparse.ArgumentParser:
     stream.add_argument("--dataset", required=True, type=Path)
     stream.add_argument("--checkpoint", type=Path, help="resume using a local SQLite file")
     stream.add_argument("-o", "--output", type=Path, help="atomically replace a JSON summary")
-    dashboard = sub.add_parser("dashboard", help="view saved scores on localhost (read-only)")
-    dashboard.add_argument("--db", type=Path, required=True, help="existing SQLite history file")
+    dashboard = sub.add_parser("dashboard", help="local history dashboard (read-only by default)")
+    dashboard.add_argument("--db", type=Path, required=True, help="SQLite history file")
+    dashboard.add_argument("--actions", action="store_true",
+                           help="enable offline actions and history writes; create DB if missing")
     dashboard.add_argument("--port", type=int, default=8765, help="port (0 selects a free port)")
     verify = sub.add_parser("verify", help="check an offline evidence bundle")
     verify.add_argument("archive", type=Path)
@@ -323,7 +325,7 @@ def _write_lock(path: Path, output: Path | None) -> int:
     return EXIT_OK
 
 
-def _doctor(as_json: bool) -> int:
+def diagnostics() -> dict:
     python_ok = sys.version_info >= (3, 12)
     registry_error = None
     scanners = rules = 0
@@ -342,18 +344,27 @@ def _doctor(as_json: bool) -> int:
         rag_available = False
 
     ok = python_ok and bool(__version__) and registry_error is None
+    return {
+        "ok": ok,
+        "python": {"version": platform.python_version(), "minimum": "3.12", "ok": python_ok},
+        "package": {"name": "modelwarden", "version": __version__},
+        "registry": {"scanners": scanners, "rules": rules, "error": registry_error},
+        "rag": {"optional": True, "dependency": "onnxruntime", "available": rag_available},
+    }
+
+
+def _doctor(as_json: bool) -> int:
+    report = diagnostics()
+    ok = report["ok"]
     if as_json:
-        print(json.dumps({
-            "ok": ok,
-            "python": {"version": platform.python_version(), "minimum": "3.12", "ok": python_ok},
-            "package": {"name": "modelwarden", "version": __version__},
-            "registry": {"scanners": scanners, "rules": rules, "error": registry_error},
-            "rag": {"optional": True, "dependency": "onnxruntime", "available": rag_available},
-        }))
+        print(json.dumps(report))
     else:
-        print(f"Python: {platform.python_version()} (requires >=3.12)")
+        registry = report["registry"]
+        counts = f"{registry['scanners']} scanners, {registry['rules']} rules"
+        rag_available = report["rag"]["available"]
+        print(f"Python: {report['python']['version']} (requires >=3.12)")
         print(f"Package: modelwarden {__version__ or 'unknown version'}")
-        print(f"Registry: {registry_error or f'{scanners} scanners, {rules} rules'}")
+        print(f"Registry: {registry['error'] or counts}")
         print(f"RAG (optional, onnxruntime): {'available' if rag_available else 'unavailable'}")
         print("Status: OK" if ok else "Status: FAILED")
     return EXIT_OK if ok else EXIT_USAGE
@@ -440,20 +451,11 @@ def _packs(args: argparse.Namespace) -> int:
 
     raw = args.pack.read_text(encoding="utf-8-sig")
     if args.action == "validate":
-        pack = control_packs.load(raw)
-        description = pack.describe()
-        if args.holdout:
-            holdout = control_packs.load(args.holdout.read_text(encoding="utf-8-sig"))
-            families = {case.family for case in pack.cases}
-            if not families.isdisjoint(case.family for case in holdout.cases):
-                raise ValueError("holdout shares a scenario family with this pack")
-            description["holdout_sha256"] = holdout.digest
-        logs = []
-        for path in args.logs:
-            log = control_packs.observations(pack, path.read_text(encoding="utf-8-sig"))
-            logs.append({"source": log.source, "observations_sha256": log.digest,
-                         "submitted": len(log.rows)})
-        print(json.dumps({**description, "logs": logs}, indent=2))
+        report = control_packs.validate(
+            raw, (path.read_text(encoding="utf-8-sig") for path in args.logs),
+            args.holdout.read_text(encoding="utf-8-sig") if args.holdout else None,
+        )
+        print(json.dumps(report, indent=2))
         return EXIT_OK
     document = review_pack(args.before.read_text(encoding="utf-8-sig"),
                            args.after.read_text(encoding="utf-8-sig"), pack=raw)
@@ -601,7 +603,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "dashboard":
             from modelwarden.dashboard import serve
 
-            serve(args.db, args.port)
+            serve(args.db, args.port, actions=args.actions)
             return EXIT_OK
         if args.command == "runs":
             return _runs(args)

@@ -19,11 +19,19 @@ accepts JSON text. The CLI reads local files only. `sdk.breakdown` obtains
 family and language keys from matching built-in dataset definitions, never
 from guesses about custom IDs. Neither path writes to history.
 
-Opt-in `core.history` stores an allowlisted score in SQLite. The read-only
-dashboard derives transitions from compatible saved runs and never writes a new
-decision. The saved gate belongs to a single run; the review belongs to a pair.
+Opt-in `core.history` stores an allowlisted score in SQLite. By default the
+dashboard opens existing history read-only and derives transitions from
+compatible saved runs. The saved gate belongs to a single run; the review belongs to a pair.
 `reporters.evidence` exports a single run. Its v1 ZIP is unchanged: integrity,
 coverage and meeting a policy are three different questions.
+
+`dashboard --actions` enables a separate set of local POST operations.
+`dashboard_actions` dispatches named operations with explicit fields to the
+SDK, core and reporters. It does not parse arbitrary CLI arguments. The server
+handles one action at a time, accepts file contents rather than client paths
+and uses per-request temporary directories for file-based APIs. Only explicit
+score saves and history operations modify the configured database after setup.
+Deletion rechecks the previewed run IDs inside the write transaction.
 
 ## The scanning path
 

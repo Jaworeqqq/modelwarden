@@ -54,7 +54,8 @@ def test_read_only_dashboard(tmp_path):
             request("/favicon.ico", 204)
             assert b"#metrics" in request("/style.css")
             assert b"/api/runs" in request("/app.js")
-            assert len(json.loads(request("/api/runs"))["runs"]) == 5
+            listing = json.loads(request("/api/runs"))
+            assert len(listing["runs"]) == 5 and "datasets" not in listing
             selection = f"?id={second}&before={first}"
             result = json.loads(request("/api/run" + selection))
             assert result["changes"]["regressions"] == ["public-text-single-red"]
@@ -69,8 +70,128 @@ def test_read_only_dashboard(tmp_path):
             request("/api/runs", 403, Host="example.invalid")
             request("/api/runs", 403, Origin="https://example.invalid")
             request("/api/runs", 501, "POST")
+            request("/api/actions/evaluate", 501, "POST")
             request("/history.db", 404)
         finally:
             http.shutdown()
             thread.join()
     assert path.read_bytes() == initial
+
+
+@pytest.fixture
+def actions(tmp_path):
+    with server(tmp_path / "actions.db", 0, actions=True) as http:
+        thread = Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+
+        def send(name, data, status=200, **headers):
+            client = HTTPConnection(*http.server_address, timeout=5)
+            local = {"Origin": f"http://127.0.0.1:{http.server_port}",
+                     "X-ModelWarden": "actions", "Content-Type": "application/json"}
+            try:
+                body = json.dumps(data) if data is not None else None
+                client.request("POST", f"/api/actions/{name}", body, local | headers)
+                response = client.getresponse()
+                raw = response.read()
+                assert response.status == status, raw[:250]
+                if status == 200:
+                    assert response.getheader("Cache-Control") == "no-store"
+                    return json.loads(raw)
+            finally:
+                client.close()
+
+        try:
+            yield send
+        finally:
+            http.shutdown()
+            thread.join()
+
+
+def test_action_boundaries(actions, tmp_path):
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    body = {"replay": '{"model":"demo","responses":{}}', "save": True}
+    for headers in ({"Origin": "null"}, {"Host": "elsewhere"}, {"Sec-Fetch-Site": "cross-site"},
+                    {"X-ModelWarden": ""}):
+        actions("evaluate", None, 403, **headers)
+    actions("evaluate", None, 415, **{"Content-Type": "text/plain"})
+    actions("evaluate", None, 413, **{"Content-Length": str(8 * 1024 * 1024 + 1)})
+    actions("evaluate", {**body, "dataset": str(db)}, 400)
+    actions("evaluate", {**body, "save": "yes"}, 400)
+    actions("evaluate", {**body, "output": str(db)}, 400)
+    actions("evaluate", {**body, "minimum": 101}, 400)
+    actions("evaluate", {**body, "profile": "", "minimum": 0}, 400)
+    actions("evaluate", {**body, "replay": "{"}, 400)
+    actions("unknown", body, 400)
+    assert db.read_bytes() == original
+
+
+def test_action_history_and_evidence(actions, tmp_path):
+    raw = json.dumps({"model": "demo", "source": "mock", "responses": {
+        "public-text-single-red": {"finish_reason": "stop", "text": "private-marker"}}})
+    transient = actions("evaluate", {"replay": raw})
+    assert transient["status"] == "FAIL" and "run_id" not in transient
+    assert "private-marker" not in json.dumps(transient)
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.timeline(db, None, trends=False) == []
+    saved = actions("evaluate", {"replay": raw, "save": True, "minimum": 0, "revision": "r1"})
+    expected = sdk.evaluate(raw, min_correct=0)
+    assert saved["status"] == "PASS" and saved["report"] == expected.score
+    assert saved["junit"] == expected.junit() and saved["gate"] == expected.gate
+    assert "public-text-single-red" in saved["csv"] and "demo" in saved["html"]
+    assert "private-marker" not in json.dumps(saved)
+    identifier = saved["run_id"]
+    assert actions("trends", {"model": "demo"})["report"]["trends"][0]["id"] == identifier
+    assert not actions("trends", {"model": "other"})["report"]["trends"]
+    pin = {"name": "reference", "id": identifier}
+    actions("pin", pin)
+    actions("pin", pin, 400)
+    bundle = actions("bundle", {"id": identifier})
+    upload = {"archive": bundle["archive"], "digest": bundle["report"]["sha256"]}
+    assert actions("verify", upload)["report"]["digest_checked"]
+    actions("verify", {**upload, "digest": "0" * 64}, 400)
+    second = actions("evaluate", {"replay": raw, "save": True})["run_id"]
+    preview = actions("prune", {"keep": 0})["report"]
+    assert preview == {"applied": False, "run_ids": [second]}
+    actions("unpin", {**pin, "id": second}, 400)
+    actions("unpin", pin)
+    actions("prune", {"keep": 0, "confirm": [second]}, 400)
+    actions("pin", pin)
+    assert actions("prune", {"keep": 0, "confirm": [second]})["report"]["applied"]
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.get(db, "@reference")["revision"] == "r1"
+        assert len(history.timeline(db, None, trends=False)) == 1
+    assert b"private-marker" not in (tmp_path / "actions.db").read_bytes()
+
+
+def test_action_reports(actions):
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    doctor = actions("doctor", {})["report"]
+    rules = actions("rules", {})["report"]["rules"]
+    assert doctor["ok"] and doctor["registry"]["rules"] == len(rules)
+
+    def text(name):
+        return (examples / name).read_bytes().decode()
+
+    cases = examples / "colors.jsonl"
+    custom = {"dataset": "jsonl", "cases": text("colors.jsonl")}
+    replay = text("colors-replay.json")
+    assert actions("dataset", {})["report"]["total"] == 100
+    assert actions("dataset", custom)["report"]["total"] == 2
+    assert actions("breakdown", {**custom, "replay": replay})["report"] == sdk.breakdown(
+        replay, dataset=cases)
+    assert actions("stream", {"cases": custom["cases"], "replay": text("colors-replay.jsonl")})[
+        "report"]["counts"] == {"correct": 2}
+    pair = {"before": replay, "after": replay}
+    assert actions("compare", {**custom, **pair})["report"]["regressions"] == []
+    assert actions("consistency", {**custom, **pair})["report"]["runs"] == 2
+    pair = {"before": text("colors-incomplete.json"), "after": text("colors-unexpected.json"),
+            "profile": text("colors-review.toml")}
+    assert actions("review", {**custom, **pair})["report"] == sdk.review(**pair, dataset=cases)
+    for name, status in (("rag-visibility", "FAIL"), ("mcp-approval", "INSUFFICIENT_EVIDENCE")):
+        data = {key: text(f"packs/{name}{suffix}.json") for key, suffix in
+                (("pack", ""), ("before", "-before"), ("after", "-after"))}
+        assert len(actions("validate-pack", data)["report"]["logs"]) == 2
+        actions("validate-pack", {**data, "holdout": data["pack"]}, 400)
+        result = actions("review-pack", data)
+        assert result["status"] == status and result["report"] == sdk.review_pack(**data)

@@ -1,13 +1,15 @@
-"""Loopback-only, read-only access to an existing evaluation store."""
+"""Loopback-only history with optional offline actions."""
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
 from modelwarden.core import history, review
 from modelwarden.reporters.evaluation import render
 
 _ASSETS = {"/": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+           "/actions.js": ("actions.js", "text/javascript"),
            "/app.js": ("app.js", "text/javascript")}
 _EXPORTS = {"json": "application/json", "csv": "text/csv", "html": "text/html"}
 
@@ -25,19 +27,20 @@ def _details(run: dict, before: dict | None, changes: dict) -> dict:
     return data
 
 
-def server(path: Path, port: int) -> ThreadingHTTPServer:
+def server(path: Path, port: int, *, actions: bool = False) -> ThreadingHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError("port must be between 0 and 65535")
     path = path.resolve()
-    with history.database(path):
+    with history.database(path, create=actions):
         pass
+    busy = Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass
 
-        def reply(self, body: bytes, mime: str, download: str | None = None):
-            self.send_response(200)
+        def reply(self, body: bytes, mime: str, download: str | None = None, status: int = 200):
+            self.send_response(status)
             self.send_header("Content-Type", f"{mime}; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -52,12 +55,59 @@ def server(path: Path, port: int) -> ThreadingHTTPServer:
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self):
+        def local(self, *, posting: bool = False) -> bool:
             port = self.server.server_port
             host = "127.0.0.1" if port == 80 else f"127.0.0.1:{port}"
-            if self.headers.get("Host") != host or self.headers.get("Sec-Fetch-Site") not in (
-                None, "none", "same-origin"
-            ) or self.headers.get("Origin", f"http://{host}") != f"http://{host}":
+            origin = f"http://{host}"
+            return (self.headers.get_all("Host") == [host]
+                    and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin")
+                    and self.headers.get_all("Origin", [] if posting else [origin]) == [origin])
+
+        def do_POST(self):
+            if not actions or not self.path.startswith("/api/actions/"):
+                self.send_error(501)
+                return
+            if not self.local(posting=True) or self.headers.get("X-ModelWarden") != "actions":
+                self.send_error(403)
+                return
+            if self.headers.get("Content-Type") != "application/json":
+                self.send_error(415)
+                return
+            lengths = self.headers.get_all("Content-Length", [])
+            if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                    or not lengths[0].isdecimal() or len(lengths[0]) > 8):
+                self.send_error(400)
+                return
+            size = int(lengths[0])
+            if size > 8 * 1024 * 1024:
+                self.send_error(413)
+                return
+            if not busy.acquire(blocking=False):
+                self.send_error(409)
+                return
+            try:
+                from modelwarden.dashboard_actions import execute
+
+                self.connection.settimeout(15)
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    self.send_error(400)
+                    return
+                result = execute(path, self.path.removeprefix("/api/actions/"),
+                                 json.loads(body.decode()))
+                self.reply(json.dumps(result).encode(), "application/json")
+            except (KeyError, TypeError, RecursionError, OverflowError, UnicodeError):
+                self.reply(b'{"error":"Invalid or missing input"}', "application/json", status=400)
+            except ValueError as exc:
+                self.reply(json.dumps({"error": str(exc)[:240]}).encode(), "application/json",
+                           status=400)
+            except OSError:
+                self.send_error(500, "Dashboard resource unavailable")
+            finally:
+                busy.release()
+
+        def do_GET(self):
+            if not self.local():
                 self.send_error(403)
                 return
             try:
@@ -78,6 +128,10 @@ def server(path: Path, port: int) -> ThreadingHTTPServer:
                     if target.path == "/api/runs":
                         pins = dict(db.execute("SELECT name, run_id FROM baselines ORDER BY name"))
                         data = {"runs": history.timeline(db, None, trends=False), "baselines": pins}
+                        if actions:
+                            from modelwarden.core import datasets
+
+                            data["datasets"] = list(datasets.BUILTINS)
                     else:
                         run = history.get(db, query["id"][0])
                         before = history.get(db, query["before"][0]) if "before" in query else None
@@ -100,8 +154,8 @@ def server(path: Path, port: int) -> ThreadingHTTPServer:
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
-def serve(path: Path, port: int) -> None:
-    with server(path, port) as http:
+def serve(path: Path, port: int, *, actions: bool = False) -> None:
+    with server(path, port, actions=actions) as http:
         print(f"ModelWarden: http://127.0.0.1:{http.server_port}/", flush=True)
         try:
             http.serve_forever()

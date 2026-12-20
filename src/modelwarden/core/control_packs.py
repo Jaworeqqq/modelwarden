@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from modelwarden.core import review
@@ -144,6 +145,23 @@ def observations(pack: Pack, raw: str) -> Observations:
             raise ValueError(f"{key}: invalid decision, stage or evidence alias")
         result[key] = Observation(**row)
     return Observations(data["source"], review.fingerprint(data), result)
+
+
+def validate(raw: str, logs: Iterable[str], holdout: str | None = None) -> dict:
+    pack = load(raw)
+    description = pack.describe()
+    if holdout is not None:
+        other = load(holdout)
+        families = {case.family for case in pack.cases}
+        if not families.isdisjoint(case.family for case in other.cases):
+            raise ValueError("holdout shares a scenario family with this pack")
+        description["holdout_sha256"] = other.digest
+    reports = []
+    for text in logs:
+        log = observations(pack, text)
+        reports.append({"source": log.source, "observations_sha256": log.digest,
+                        "submitted": len(log.rows)})
+    return {**description, "logs": reports}
 
 
 def _summary(pack: Pack, log: Observations) -> tuple[dict, dict[str, str]]:

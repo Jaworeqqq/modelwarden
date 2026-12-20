@@ -132,7 +132,7 @@ def main() -> None:
     cli("--help")
     doctor = json.loads(cli("doctor", "--json"))
     assert doctor["ok"] and doctor["package"]["version"] == package_version, doctor
-    for name in ("index.html", "style.css", "app.js"):
+    for name in ("index.html", "style.css", "app.js", "actions.js"):
         assert (files("modelwarden") / "web" / name).read_bytes(), name
     with TemporaryDirectory() as temporary:
         check_evaluation(Path(temporary))

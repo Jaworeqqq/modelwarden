@@ -78,5 +78,41 @@ th{position:sticky;top:0;background:#f1f6f4;font-size:12px;color:var(--muted)}
 #evidence td:first-child{width:26%;min-width:110px}
 #notice{padding:32px;text-align:center}
 section p{margin:12px 0;overflow-wrap:anywhere}
+.primary{background:var(--teal);color:white;border-color:var(--teal);font-weight:600}
+.primary:hover{background:#005c4d;color:white}
+button:disabled{opacity:.6;cursor:wait}
+#workspace{padding:0;color:var(--ink);border:1px solid var(--line);border-radius:8px;width:min(860px,96%);max-width:96%;box-shadow:0 16px 52px #142c3138}
+#workspace::backdrop{background:#10292970}
+.action-head{display:flex;align-items:center;justify-content:space-between;padding:12px 22px;border-bottom:1px solid var(--line)}
+.action-head h2{font-size:20px}
+#close-actions{font-size:23px;border:0;line-height:1;width:38px;padding:0}
+.action-layout{display:grid;grid-template-columns:202px minmax(0,1fr);height:min(690px,calc(90dvh - 68px))}
+#action-list{background:#f5f8f7;border-right:1px solid var(--line);padding:0 10px 16px;overflow:auto}
+#action-list h3{font-size:12px;color:var(--muted);margin:17px 12px 5px;text-transform:uppercase}
+#action-list button{width:100%;text-align:left;border:0;background:transparent;min-height:34px;padding:6px 12px}
+#action-list button:hover{background:var(--wash)}
+#action-list button[aria-pressed=true]{color:#005c4d;background:#dcefe8;font-weight:600;box-shadow:inset 3px 0 var(--teal)}
+.action-body{padding:22px 26px;overflow:auto;min-width:0}
+#action-select{display:none}
+#action-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:0;border:0;margin:0 0 20px;min-width:0}
+#action-fields:empty{display:none}
+#action-output .scroll{max-height:340px}
+#action-output th,#action-output td{padding:9px 6px}
+#action-fields label{width:100%;min-width:0;font-weight:600}
+#action-fields input,#action-fields select{display:block;margin-top:5px;font-weight:400;color:var(--ink)}
+#action-fields input[type=file]{background:#f9fbfa;border-style:dashed;cursor:pointer;padding:8px;overflow:hidden;text-overflow:ellipsis}
+#action-fields input::file-selector-button{border:1px solid var(--line);background:white;border-radius:4px;color:var(--teal);padding:6px 9px;font:inherit;margin-right:10px;cursor:pointer}
+#action-fields .check{display:flex;align-items:center;gap:8px;cursor:pointer;flex-direction:row-reverse;justify-content:flex-end}
+#action-fields input[type=checkbox]{margin:0;width:17px;height:17px;min-height:0;accent-color:var(--teal);cursor:pointer}
+#action-message:not(:empty){margin-top:18px;overflow-wrap:anywhere;color:var(--red)}
+#action-output{border-top:1px solid var(--line);margin-top:20px;padding-top:16px;overflow-wrap:anywhere}
+#action-output .line{margin-bottom:12px}
+#action-output .badge{font-size:14px}
+#action-output pre{white-space:pre-wrap;font:13px/1.65 var(--mono);max-height:310px;overflow:auto;background:#f5f8f7;padding:12px}
+.downloads{margin-top:16px}
+.downloads a{padding:5px 3px;color:var(--teal);font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.danger,.failure{color:var(--red)}
+.danger:hover{color:white;background:var(--red)}
+@media(max-width:700px){.action-layout{display:block}#action-list{display:none}#action-select{display:block;margin:0 0 18px;border-color:var(--teal)}.action-body{height:100%;padding:16px}.action-head{padding:10px 16px}header>button,#export summary{padding:7px 9px}.brand{flex-basis:100%}}
 @media(max-width:940px){main{grid-template-columns:235px minmax(0,1fr)}#metrics{grid-template-columns:repeat(2,1fr)}label{width:100%}}
 @media(max-width:700px){header{gap:8px;height:auto;padding:12px;flex-wrap:wrap}.brand{font-size:17px;margin-right:auto}.mark{width:22px;height:25px}.mode{order:5;width:100%;font-size:12px}main{display:block}aside{border:0;border-bottom:1px solid var(--line);padding:12px 16px}#runs{display:flex;overflow:auto;gap:8px}#runs button{flex:0 0 218px;border:1px solid var(--line);background:white;padding:9px}#find{margin:8px 0}article{padding:20px 16px}h1{font-size:22px}#metrics{margin:16px 0;padding:14px 0;gap:12px}#metrics dd{font-size:23px}.tools input{width:100%}#range{font-size:12px}#policy,#evidence{overflow:auto}}

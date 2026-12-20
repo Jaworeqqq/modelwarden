@@ -19,6 +19,7 @@ evaluation SDK with no runtime dependencies in the core install.
 | Score [large ordered datasets](#streaming-evaluation) | `modelwarden stream replay.jsonl --dataset cases.jsonl` | Aggregate results without loading all cases or retaining responses |
 | Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
+| Run offline checks in a browser | `modelwarden dashboard --actions --db modelwarden-history.db --port 0` | [Evaluate replays, review policies and packs, manage baselines and verify evidence](#local-dashboard) |
 | Check a shared [evidence bundle](#evidence-bundles) | `modelwarden verify evidence.zip` | Manifest checksums and the archive digest |
 | Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
 | Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
@@ -395,6 +396,35 @@ Export downloads the complete selected score, or both scores in comparison
 order, as JSON, CSV or standalone HTML. Case filters affect only the display.
 Use No comparison for a single JSON score. Downloads can contain model names,
 case IDs and metadata; treat them as private.
+
+**Offline actions.** To enable the Actions menu, start the dashboard explicitly
+in write mode. This can create a new history database:
+
+```bash
+modelwarden dashboard --actions --db modelwarden-history.db --port 0
+```
+
+Open the printed URL. With an empty history, **Evaluate** opens automatically.
+Select **Use synthetic replay** and run the evaluation. The default gate fails:
+only 2 of 100 cases are correct and 96 are incomplete. This mock example does
+not call a model. Select **Save score to history** to retain a score; otherwise
+the evaluation is transient. Download JSON, gate JSON, JUnit XML, HTML or CSV
+without saving the run.
+
+| Actions | Available offline |
+| --- | --- |
+| Evaluation | Score a replay, compare two replays, review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
+| Data | Inspect or export a dataset, validate a control pack with optional logs and holdout, or review two decision logs. |
+| History | Filter trends by model, pin or unpin a baseline, preview and confirm removal of unpinned runs. Pinning never replaces an existing name. |
+| Evidence | Create a ZIP from a saved run or verify a ZIP against its manifest and an optional trusted SHA-256 digest. |
+| System | Check installation diagnostics and search the rule catalogue. |
+
+Choose input files in the browser. The local server accepts up to **8 MiB per
+request**, including JSON and Base64 encoding. Use the CLI for larger streams,
+checkpoints and commands outside this menu. The dashboard does not accept
+shell commands or server-side input paths. Other local clients can modify
+history in this mode. Back up the database before cleanup and stop the server
+when finished. See the [security policy](SECURITY.md).
 
 #### Additional datasets
 

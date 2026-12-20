@@ -259,21 +259,29 @@ function chart() {
   plot.replaceChildren(svg);
 }
 
-async function refresh() {
+async function refresh(preferredId) {
   const ticket = ++requestId;
   try {
     const data = await read("/api/runs");
     if (ticket !== requestId) return;
     runs = data.runs;
     pins = data.baselines;
+    find("#actions").hidden = !data.datasets;
+    if (data.datasets) {
+      find(".mode").textContent = "Local · Actions enabled";
+      find("#actions").onclick = () => openActions(data.datasets);
+    }
     find("main").hidden = !runs.length;
     if (!runs.length) {
+      selection = detail = null;
+      series = [];
       find("#export").hidden = true;
       notice("No saved evaluations in this database.");
+      if (data.datasets && !find("#workspace").open && ticket === 1) openActions(data.datasets);
       return;
     }
-    const retained = runs.find(item => item.id === selection?.id);
-    select(retained || runs.at(-1), retained ? find("#before").value : undefined);
+    const retained = runs.find(item => item.id === (preferredId || selection?.id));
+    select(retained || runs.at(-1), retained && !preferredId ? find("#before").value : undefined);
   } catch (error) {
     if (ticket === requestId) notice(error.message);
   }
@@ -288,9 +296,9 @@ for (const button of document.querySelectorAll("#tabs button")) {
   };
 }
 find("#before").onchange = loadSelection;
-find("#refresh").onclick = refresh;
+find("#refresh").onclick = () => refresh();
 find("#find").oninput = runList;
 find("#query").oninput = cases;
 find("#filter").onchange = cases;
 new ResizeObserver(chart).observe(find("#plot"));
-refresh();
+document.addEventListener("DOMContentLoaded", () => refresh());

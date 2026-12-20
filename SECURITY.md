@@ -16,6 +16,14 @@ and exports as project data: paths, metadata, evidence and identifiers can
 be sensitive. Inspect them before sharing. Use synthetic records to report
 an issue; never submit credentials, private conversations or production data.
 
+The dashboard is read-only by default and has no authentication. Run it only
+on a trusted machine. Do not share, proxy or forward its port. With `--actions`,
+other local clients can also save scores, change baselines and delete history.
+Browser origin and header checks are not client authentication. Back up the
+database before cleanup. Selected inputs are processed locally and some are
+written to temporary files for the duration of the action. Temporary file
+cleanup is not secure erasure. Stop the server when finished.
+
 ## Reporting a vulnerability
 
 Use GitHub's private vulnerability reporting on this repository

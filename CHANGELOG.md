@@ -5,6 +5,10 @@ cadence.
 
 ## Unreleased
 
+- Added [offline dashboard actions](README.md#local-dashboard) for evaluation,
+  policy and pack review, data checks, history management, evidence bundles,
+  diagnostics and rule search. `dashboard` stays read-only unless started with
+  `--actions`. No new runtime dependencies.
 - Marked the development tree `1.0.0.dev0` to distinguish it from v0.5.0.
   This is not a release candidate or a stable release. Updated the security
   policy and included third-party notices with the installed package.

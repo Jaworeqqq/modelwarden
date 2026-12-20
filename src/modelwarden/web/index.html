@@ -6,11 +6,13 @@
   <title>ModelWarden | Evaluation history</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
+  <script defer src="/actions.js"></script>
 </head>
 <body>
   <header>
     <strong class="brand"><span class="mark" aria-hidden="true"></span>ModelWarden</strong>
     <span class="mode">Local &middot; Read-only</span>
+    <button id="actions" class="primary" aria-haspopup="dialog" hidden>Actions</button>
     <button id="refresh">Refresh</button>
     <details id="export" hidden><summary>Export</summary>
       <div><a download>JSON</a><a download>CSV</a><a download>HTML</a></div>
@@ -58,5 +60,26 @@
       <section id="evidence" hidden></section>
     </article>
   </main>
+  <dialog id="workspace" aria-labelledby="action-title">
+    <div class="action-head">
+      <h2 id="action-title">Actions</h2>
+      <button id="close-actions" aria-label="Close actions" title="Close">&times;</button>
+    </div>
+    <div class="action-layout">
+      <nav id="action-list" aria-label="Offline actions"></nav>
+      <div class="action-body">
+        <select id="action-select" aria-label="Action"></select>
+        <form id="action-form">
+          <fieldset id="action-fields"></fieldset>
+          <div class="line">
+            <button class="primary" id="execute" type="submit"></button>
+            <button id="reset-action" type="button">Reset</button>
+          </div>
+        </form>
+        <p id="action-message" role="status"></p>
+        <section id="action-output" aria-live="polite" hidden></section>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>
