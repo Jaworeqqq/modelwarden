@@ -68,8 +68,13 @@ internal modules and dashboard HTTP routes are not SDK entry points.
 | `evaluate`, `Evaluation` | Preserve [v1](evaluation-v1.schema.json) and [v2](evaluation-v2.schema.json) scores. Check `score`, [gate](gate-v1.schema.json), `passed` and `junit()` separately. The sample fails the default threshold and passes at two. |
 | `review` | [Policy review v1](review-v1.schema.json) distinguishes `PASS` (0), `FAIL` (1) and `INSUFFICIENT_EVIDENCE` (1). Invalid inputs exit 2. |
 | `review_pack` | Check [pack v1](control-pack-v1.schema.json) and [control review v1](control-review-v1.schema.json) independently. Both bundled comparisons exit 1 for different reasons. |
-| `breakdown`, `stream` | Keep built-in dataset identities and family counts. Streaming aggregates must match the equivalent replay without per-case outcomes. |
+| `breakdown` | [Breakdown v1](breakdown-v1.schema.json) preserves built-in dataset identities and family counts. Each populated grouping totals the full sample independently. Missing family metadata is `null`, not zero. |
+| `stream` | [Stream summary v1](stream-v1.schema.json) must match the equivalent replay aggregates without per-case outcomes. Its `stream_version` is independent of the replay header. |
 | `runs`, `verify` | Compare an exported score to the original and verify the new bundle. This checks a round trip, not compatibility with an older database or proof of authorship. |
+
+Schemas check structure. Use the [CLI contract tests](../tests/test_evaluation_schema.py)
+to check totals against the fixtures and verify that unexpected fields are
+rejected. Schema validation alone does not recompute counts or input digests.
 
 ## History rehearsal
 

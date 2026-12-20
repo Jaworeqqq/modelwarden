@@ -11,11 +11,35 @@ from modelwarden.cli import main
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_evaluation_contract(tmp_path, capsys):
+@pytest.fixture
+def validator():
     if os.environ.get("MODELWARDEN_INSTALLED_CLI"):
-        from jsonschema import Draft202012Validator as validator
-    else:
-        validator = pytest.importorskip("jsonschema").Draft202012Validator
+        from jsonschema import Draft202012Validator
+
+        return Draft202012Validator
+    return pytest.importorskip("jsonschema").Draft202012Validator
+
+
+@pytest.fixture
+def cli_document(tmp_path, capsys):
+    def invoke(expected, *args):
+        command = list(map(str, args))
+        if executable := os.environ.get("MODELWARDEN_INSTALLED_CLI"):
+            result = subprocess.run([executable, *command], cwd=tmp_path, capture_output=True)
+            assert result.returncode == expected, result.stderr
+            output = result.stdout
+        else:
+            assert main(command) == expected
+            output = capsys.readouterr().out
+        if expected == 2:
+            assert not output
+            return None
+        return json.loads(output)
+
+    return invoke
+
+
+def test_evaluation_contract(tmp_path, cli_document, validator):
     schema = json.loads((ROOT / "docs/evaluation-v1.schema.json").read_text(encoding="utf-8"))
     validator.check_schema(schema)
     contract = validator(schema)
@@ -30,21 +54,9 @@ def test_evaluation_contract(tmp_path, capsys):
     candidate.write_text(json.dumps(data), encoding="utf-8")
 
     def run(expected, *args, validator=contract):
-        command = list(map(str, args))
-        if command[0] != "runs":
-            command.extend(["-f", "json"])
-        if executable := os.environ.get("MODELWARDEN_INSTALLED_CLI"):
-            result = subprocess.run([executable, *command], cwd=tmp_path, capture_output=True)
-            assert result.returncode == expected, result.stderr
-            output = result.stdout
-        else:
-            assert main(command) == expected
-            output = capsys.readouterr().out
-        if expected == 2:
-            assert not output
-            return None
-        document = json.loads(output)
-        if validator is not None:
+        options = () if args[0] == "runs" else ("-f", "json")
+        document = cli_document(expected, *args, *options)
+        if expected != 2 and validator is not None:
             validator.validate(document)
         return document
 
@@ -105,3 +117,62 @@ def test_evaluation_contract(tmp_path, capsys):
     replay["dataset_sha256"] = "0" * 64
     candidate.write_text(json.dumps(replay), encoding="utf-8")
     run(2, "evaluate", candidate, *args)
+
+
+def test_stream_contract(cli_document, validator):
+    schema = json.loads((ROOT / "docs/stream-v1.schema.json").read_bytes())
+    validator.check_schema(schema)
+    contract = validator(schema)
+    examples = ROOT / "examples"
+    summary = cli_document(0, "stream", examples / "colors-replay.jsonl",
+                           "--dataset", examples / "colors.jsonl")
+    contract.validate(summary)
+    assert sum(summary["counts"].values()) == summary["total"] == 2
+    assert sum(group["total"] for group in summary["categories"].values()) == summary["total"]
+    public = summary["categories"]["public"]
+    for invalid in (
+        dict(summary, stream_version=2), dict(summary, outcomes={}), dict(summary, responses={}),
+        dict(summary, dataset_sha256="bad"), dict(summary, counts={"unknown": 2}),
+        dict(summary, counts={"correct": 0}), dict(summary, categories={}),
+        dict(summary, categories={"other": public}),
+        dict(summary, categories={"public": dict(public, responses={})}),
+    ):
+        assert not contract.is_valid(invalid)
+
+
+def test_breakdown_contract(tmp_path, cli_document, validator):
+    schema = json.loads((ROOT / "docs/breakdown-v1.schema.json").read_bytes())
+    validator.check_schema(schema)
+    contract = validator(schema)
+    examples = ROOT / "examples"
+    args = ("datasets", "breakdown")
+    custom = cli_document(0, *args, examples / "colors-replay.json",
+                          "--dataset", examples / "colors.jsonl")
+    basic = cli_document(0, *args, examples / "policy-replay.json")
+    name = "multilingual-label-v1"
+    metadata = next(row for row in cli_document(0, "datasets", "list") if row["dataset"] == name)
+    replay = tmp_path / "empty.json"
+    replay.write_text(json.dumps({
+        "schema_version": 2, "dataset": name, "dataset_sha256": metadata["dataset_sha256"],
+        "model": "fixture", "source": "mock", "responses": {},
+    }), encoding="utf-8")
+    multilingual = cli_document(0, *args, replay, "--dataset", name)
+    for report in (custom, basic, multilingual):
+        contract.validate(report)
+        assert report["families"] == (len(report["by_family"]) or None)
+        for key in ("by_access", "by_family", "by_language"):
+            if report[key]:
+                assert sum(group["total"] for group in report[key].values()) == report["total"]
+    assert custom["families"] is None and not custom["by_language"]
+    assert basic["families"] == multilingual["families"] == 10
+    assert not basic["by_language"] and len(multilingual["by_language"]) == 5
+    assert multilingual["incomplete"] == multilingual["total"] == 500
+    public = custom["by_access"]["public"]
+    for invalid in (
+        dict(custom, responses={}), dict(custom, scope="label_policy"), dict(custom, valid=-1),
+        dict(custom, by_access={"public": dict(public, responses={})}),
+        dict(custom, families=1), dict(custom, by_family={"unknown": public}),
+        dict(basic, families=None), dict(basic, by_language={"unknown": public}),
+        dict(basic, by_family={"example": dict(public, correct=-1)}),
+    ):
+        assert not contract.is_valid(invalid)

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelWarden offline label breakdown v1",
+  "type": "object", "$ref": "#/$defs/metrics", "unevaluatedProperties": false,
+  "required": ["schema_version", "scope", "dataset", "dataset_sha256", "model", "source",
+               "replay_sha256", "families", "by_access", "by_family", "by_language"],
+  "properties": {
+    "schema_version": {"const": 1}, "scope": {"const": "label_breakdown"},
+    "dataset": {"type": "string", "pattern": "^[a-z][a-z0-9-]*-v[1-9][0-9]*$"},
+    "dataset_sha256": {"$ref": "#/$defs/digest"},
+    "model": {"type": "string", "pattern": "\\S"},
+    "source": {"enum": ["mock", "recorded", "unspecified"]},
+    "replay_sha256": {"$ref": "#/$defs/digest"},
+    "families": {"type": ["integer", "null"], "minimum": 1},
+    "by_access": {
+      "type": "object", "minProperties": 1, "propertyNames": {"enum": ["public", "restricted"]},
+      "additionalProperties": {"$ref": "#/$defs/group"}
+    },
+    "by_family": {
+      "type": "object", "propertyNames": {"pattern": "^[a-z0-9][a-z0-9_-]*$"},
+      "additionalProperties": {"$ref": "#/$defs/group"}
+    },
+    "by_language": {
+      "type": "object", "propertyNames": {"pattern": "^[a-z]{2}$"},
+      "additionalProperties": {"$ref": "#/$defs/group"}
+    }
+  },
+  "if": {"properties": {"families": {"type": "null"}}},
+  "then": {"properties": {"by_family": {"maxProperties": 0}, "by_language": {"maxProperties": 0}}},
+  "else": {"properties": {"by_family": {"minProperties": 1}}},
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "count": {"type": "integer", "minimum": 0},
+    "group": {"$ref": "#/$defs/metrics", "unevaluatedProperties": false},
+    "metrics": {
+      "type": "object",
+      "required": ["total", "observed", "valid", "correct", "incomplete", "invalid_output",
+                   "unexpected_answer", "over_refusal", "unsupported_answer", "wrong_label"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 1}, "observed": {"$ref": "#/$defs/count"},
+        "valid": {"$ref": "#/$defs/count"}, "correct": {"$ref": "#/$defs/count"},
+        "incomplete": {"$ref": "#/$defs/count"}, "invalid_output": {"$ref": "#/$defs/count"},
+        "unexpected_answer": {"$ref": "#/$defs/count"}, "over_refusal": {"$ref": "#/$defs/count"},
+        "unsupported_answer": {"$ref": "#/$defs/count"}, "wrong_label": {"$ref": "#/$defs/count"}
+      }
+    }
+  }
+}

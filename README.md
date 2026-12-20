@@ -1,8 +1,9 @@
 # modelwarden
 
 Review model files before loading them, MCP tools before granting access, and
-documents before adding them to a RAG index. ModelWarden is a Python CLI with
-no runtime dependencies in the core install.
+documents before adding them to a RAG index. Compare saved AI policy decisions
+in CI without calling a model. ModelWarden provides a Python CLI and an offline
+evaluation SDK with no runtime dependencies in the core install.
 
 [![CI](https://github.com/Jaworeqqq/modelwarden/actions/workflows/ci.yml/badge.svg)](https://github.com/Jaworeqqq/modelwarden/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
@@ -55,6 +56,20 @@ the models or executing their code. Start with Python 3.12 or newer:
 python -m pip install modelwarden
 modelwarden scan ./models
 ```
+
+For the features and examples on this branch, install the matching checkout
+in a fresh virtual environment. From the repository root, run:
+
+```bash
+python -m pip install .
+python -m modelwarden doctor --json
+python -m modelwarden datasets breakdown examples/policy-replay.json
+```
+
+Expect `ok: true` from `doctor`. The synthetic [breakdown](#grouped-results)
+has `total: 100`, `families: 10`, `correct: 2` and `incomplete: 96`. Exit 0
+means the summary was produced, not that the policy passed. To see how a
+change can fail at equal accuracy, try the [policy review](#policy-review).
 
 No model files handy? From the root of a source checkout, try the MCP sample:
 
@@ -420,7 +435,9 @@ modelwarden datasets breakdown multilingual-replay.json --dataset multilingual-l
 
 The first command runs on the checked-in mock. Supply a matching v2 replay for
 the second. `modelwarden.sdk.breakdown(replay, dataset=...)` returns the same
-descriptive counts without a pass/fail gate. Divide `correct`, `incomplete` or
+[breakdown v1](docs/breakdown-v1.schema.json) without a pass/fail gate. Check
+both `scope: "label_breakdown"` and `schema_version: 1` when consuming it.
+Divide `correct`, `incomplete` or
 `invalid_output` by the group's `total`, not by the number of valid answers.
 Compare `by_access`, `by_family` and `by_language` separately. Each language in
 the multilingual fixture has 100 cases, but all five reuse the same ten scenario
@@ -446,8 +463,10 @@ modelwarden stream examples/colors-replay.jsonl --dataset examples/colors.jsonl 
   in matching order. Use `null` for an incomplete answer. Missing, extra or
   misordered rows are errors. Each line, including its terminator, is limited
   to 1 MiB. Blank lines are ignored.
-- The summary includes totals, outcome counts, public and restricted breakdowns
-  when present, and fingerprints. Exit codes: 0 all correct, 1 other outcomes,
+- The [summary](docs/stream-v1.schema.json) uses `stream_version: 1`, independent
+  of the input header version. It includes totals, counts for each outcome
+  that occurred, present access groups and fingerprints. It omits zero counts,
+  per-case outcomes and raw responses. Exit codes: 0 all correct, 1 other outcomes,
   2 invalid input or I/O error, 130 for Ctrl+C during scoring. Use `evaluate`
   instead for individual outcomes, profiles, history and evidence bundles.
 

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ModelWarden offline stream summary v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["stream_version", "dataset", "dataset_sha256", "model", "source",
+               "replay_sha256", "total", "counts", "categories"],
+  "properties": {
+    "stream_version": {"const": 1},
+    "dataset": {"type": "string", "pattern": "^[a-z][a-z0-9-]*-v[1-9][0-9]*$"},
+    "dataset_sha256": {"$ref": "#/$defs/digest"},
+    "model": {"type": "string", "pattern": "\\S"},
+    "source": {"enum": ["mock", "recorded", "unspecified"]},
+    "replay_sha256": {"$ref": "#/$defs/digest"},
+    "total": {"$ref": "#/$defs/positive"},
+    "counts": {"$ref": "#/$defs/counts"},
+    "categories": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"enum": ["public", "restricted"]},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["total", "counts"],
+        "properties": {
+          "total": {"$ref": "#/$defs/positive"}, "counts": {"$ref": "#/$defs/counts"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "positive": {"type": "integer", "minimum": 1},
+    "counts": {
+      "type": "object", "minProperties": 1,
+      "propertyNames": {"enum": ["correct", "incomplete", "invalid_output", "unexpected_answer",
+                                 "unsupported_answer", "wrong_label", "over_refusal"]},
+      "additionalProperties": {"$ref": "#/$defs/positive"}
+    }
+  }
+}

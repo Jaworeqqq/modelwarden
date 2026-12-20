@@ -5,6 +5,10 @@ cadence.
 
 ## Unreleased
 
+- Published JSON schemas for the existing `stream` summary and `datasets
+  breakdown` output. Source and installed CLI checks exercise both contracts.
+- Fixed strict warning handling on Python 3.14 for the changed `pickletools`
+  invalid-escape diagnostic.
 - Unified TOML profile handling in the SDK and CLI. A single leading UTF-8
   BOM is accepted; repeated marks are rejected, including by `review`.
   Installed package checks now exercise SDK exports and keyword calls.

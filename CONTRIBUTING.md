@@ -137,9 +137,12 @@ The tests verify the digest and resolve references offline.
 
 ## JSON reports
 
-The [Draft 2020-12 schema](docs/report-v1.schema.json) describes `--format json`
-reports with `schema_version: 1`. Consumers should ignore additional fields.
-Breaking changes require a new schema version.
+The [Draft 2020-12 scan schema](docs/report-v1.schema.json) describes scan
+reports with `schema_version: 1`. Scan consumers should ignore additional
+fields. Other commands have their own contracts: the [breakdown](docs/breakdown-v1.schema.json)
+and [stream summary](docs/stream-v1.schema.json) reject extra fields. Check the
+[compatibility table](docs/release.md#compatibility-review) before changing a
+report. Breaking changes require a new schema version.
 
 The bare gate skips schema validation when `jsonschema` is absent. A separate
 CI job requires the validator and checks clean, populated and invalid reports.
