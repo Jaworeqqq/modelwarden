@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- Added an [upgrade guide](docs/upgrade.md), an installed upgrade and rollback
+  rehearsal from v0.5.0 and Windows checks for both distribution formats.
 - Added `packs review --summary` for a short text comparison alongside optional
   full JSON export. Added a voluntary independent first-review exercise and
   installed checks for the equal-score example. Exit codes are unchanged.

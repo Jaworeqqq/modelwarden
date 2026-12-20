@@ -73,6 +73,13 @@ jobs:
           python-version: "3.12"
       - name: Rehearse history v1 upgrade and rollback
         run: python candidate/tools/check_history.py previous
+      - uses: actions/checkout@v5
+        with:
+          ref: 450dc8073db48b03334d88e8e231eb71aa3d413f
+          path: released
+          persist-credentials: false
+      - name: Rehearse installed v0.5.0 upgrade and rollback
+        run: python candidate/tools/check_upgrade.py released
 
   evaluation:
     runs-on: ubuntu-latest

@@ -57,7 +57,8 @@ python -m pip install modelwarden
 modelwarden scan ./models
 ```
 
-For the features and examples on this branch, install the matching checkout
+Upgrading from v0.5.0? Read the [upgrade and rollback guide](docs/upgrade.md)
+before changing CI. For the features and examples on this branch, install the matching checkout
 in a fresh virtual environment. From the repository root, run:
 
 ```bash
@@ -898,7 +899,7 @@ binary is ever committed. It runs with `pickle.load`, `pickle.loads` and
 `pickle.Unpickler` replaced by tripwires. The Ubuntu and Windows test matrix
 installs only `pytest` and `ruff` on Python 3.12 through 3.14. Separate jobs
 validate JSON and SARIF 2.1.0 reports and run the [distribution check](docs/release.md#distribution-check)
-on Ubuntu for all three Python versions. Each wheel and source installation
+on Windows and Ubuntu for all three Python versions. Each wheel and source installation
 must reproduce the expected offline CLI and SDK results in a clean environment.
 
 To reproduce the [benign fixture measurements](docs/rules.md#benign-reference-set),
@@ -944,6 +945,7 @@ development milestones, not published package versions:
 | 0.12 | Streaming evaluation and recovery | Bounded memory and atomic output under interruption |
 | 0.13 | Offline policy review | Detect changed outcomes at equal accuracy and distinguish missing evidence |
 | 0.14 | Open control packs | Reproduce application decisions from data-only examples |
+| 0.15 | Compatibility and upgrade | Rehearse v0.5.0 upgrade and rollback separately from SQLite history on Windows and Ubuntu |
 | 1.0 | Stable contracts and upgrade documentation | Clean installation and migration rehearsed on supported platforms |
 
 ### Component progress

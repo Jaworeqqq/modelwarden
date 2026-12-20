@@ -13,7 +13,7 @@ carry forward a passing result from a different revision.
   with `pytest -q -rs`. Leave optional model and recorded replay inputs unset.
 - [ ] Check CI on Ubuntu and Windows for Python 3.12, 3.13 and 3.14, including
   the separate JSON and pinned SARIF schema checks. Review the coverage XML.
-- [ ] Check Package on Python 3.12, 3.13 and 3.14. Install the wheel and source
+- [ ] Check Package on Windows and Ubuntu on Python 3.12, 3.13 and 3.14. Install the wheel and source
   archive separately using the [shared distribution check](#distribution-check).
 - [ ] Exercise the [offline walkthrough](../README.md#offline-policy-evaluation).
   Export 100 unique cases, inspect the standalone HTML and confirm the mock
@@ -21,8 +21,8 @@ carry forward a passing result from a different revision.
 - [ ] Run the [policy review examples](../README.md#policy-review) outside the
   checkout with both installed distributions. Check the two distinct non-pass
   statuses, unchanged legacy comparison and schema tests. Check the
-  [history rehearsal](#history-rehearsal) on both platforms and repeat with
-  the actual prior release if it differs from the pinned revision.
+  [installed upgrade](#installed-upgrade) and [history rehearsal](#history-rehearsal)
+  on both platforms. Review the [upgrade guide](upgrade.md) for the actual prior release.
 - [ ] Reproduce both [control packs](../README.md#open-control-packs) from the
   installed wheel and source archive. Review the *reasons*, not just exit 1.
   Verify `datasets breakdown` still reports ten families for the multilingual
@@ -97,6 +97,26 @@ internal modules and dashboard HTTP routes are not SDK entry points.
 Schemas check structure. Use the [CLI contract tests](../tests/test_evaluation_schema.py)
 to check totals against the fixtures and verify that unexpected fields are
 rejected. Schema validation alone does not recompute counts or input digests.
+
+## Installed upgrade
+
+CI checks the tagged v0.5.0 source on Windows and Ubuntu with Python 3.12.
+Use an unused directory and a trusted full checkout: pip builds both trees.
+Build dependencies may require network access. No user files are needed.
+
+```sh
+git worktree add --detach ../mw-released 450dc8073db48b03334d88e8e231eb71aa3d413f
+python tools/check_upgrade.py ../mw-released
+git worktree remove ../mw-released
+```
+
+The [driver](../tools/check_upgrade.py) installs the release, the candidate
+and the release again into one disposable environment. It compares scan JSON,
+checks a synthetic allow file and v1 baselines in both directions, rejects an
+unsupported baseline and checks that original inputs remain unchanged. It
+uses the module CLI. The separate Package job checks the console launcher.
+When the previous release changes, review the pinned commit and expected
+outputs together. This test does not exercise a historical PyPI binary.
 
 ## History rehearsal
 
