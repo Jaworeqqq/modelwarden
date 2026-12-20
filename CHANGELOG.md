@@ -5,6 +5,12 @@ cadence.
 
 ## Unreleased
 
+- Marked the development tree `1.0.0.dev0` to distinguish it from v0.5.0.
+  This is not a release candidate or a stable release. Updated the security
+  policy and included third-party notices with the installed package.
+- Added a validated [CycloneDX core SBOM](docs/release.md#core-sbom) to
+  Package and Publish with build revision and artifact hashes. No new core
+  runtime dependencies.
 - Added an [upgrade guide](docs/upgrade.md), an installed upgrade and rollback
   rehearsal from v0.5.0 and Windows checks for both distribution formats.
 - Added `packs review --summary` for a short text comparison alongside optional

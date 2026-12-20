@@ -2,9 +2,19 @@
 
 ## Status
 
-modelwarden is pre-alpha. It is a scanner, not a sandbox: it reduces the chance
-that a malicious model file reaches a loader unnoticed. It does not make loading
-one safe.
+ModelWarden is in beta. Development builds are not stable releases. Include
+the exact version and, for a checkout, the commit in a report. See the
+[compatibility policy](docs/upgrade.md#compatibility-policy).
+
+Static inspection is not a sandbox and does not make a model safe to load.
+Offline evaluations describe the supplied observations only. They do not
+establish that a deployed application enforces a policy. Bundle verification
+checks integrity, not authorship.
+
+Keep the local dashboard on loopback. Protect databases, baselines, reports
+and exports as project data: paths, metadata, evidence and identifiers can
+be sensitive. Inspect them before sharing. Use synthetic records to report
+an issue; never submit credentials, private conversations or production data.
 
 ## Reporting a vulnerability
 
@@ -15,6 +25,12 @@ fix exists. Please do not open a public issue for a security problem.
 Expect a first reply within a week. This is a spare-time project with no bounty.
 
 ## What is worth reporting
+
+Reports are welcome for the CLI, SDK, local dashboard and release artifacts,
+including unintended disclosure of data, unexpected writes, incorrect
+acceptance of incomplete evidence as a passing gate, or integrity checks
+that accept inconsistent reports. Include the affected interface, expected
+and actual outcome, OS and Python version. A minimal synthetic example helps.
 
 The highest-value report against a scanner is **a bypass**: a file that a loader
 would treat as dangerous and that modelwarden reports as clean. The project's own

@@ -5,10 +5,10 @@ build-backend = "hatchling.build"
 [project]
 name = "modelwarden"
 dynamic = ["version"]
-description = "Security validation for AI models: model files, MCP tool definitions, RAG corpora and live LLM endpoints, without ever loading what it inspects."
+description = "Inspect AI artifacts, MCP definitions and RAG documents, and evaluate recorded policy decisions offline."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.12"
 dependencies = []
 keywords = [
@@ -21,6 +21,8 @@ classifiers = [
   "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Security",
 ]
 

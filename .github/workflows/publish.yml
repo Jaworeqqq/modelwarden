@@ -69,6 +69,16 @@ jobs:
       - name: Verify both installed distributions before upload
         run: python tools/check_dist.py dist --tag "$GITHUB_REF_NAME"
 
+      - name: Validate the core SBOM for this build
+        run: |
+          python -m pip install "cyclonedx-python-lib[json-validation]>=11,<12" "packaging>=26"
+          python tools/build_sbom.py dist modelwarden.cdx.json --revision "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-sbom
+          path: modelwarden.cdx.json
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: dist

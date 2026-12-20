@@ -13,8 +13,9 @@ carry forward a passing result from a different revision.
   with `pytest -q -rs`. Leave optional model and recorded replay inputs unset.
 - [ ] Check CI on Ubuntu and Windows for Python 3.12, 3.13 and 3.14, including
   the separate JSON and pinned SARIF schema checks. Review the coverage XML.
-- [ ] Check Package on Windows and Ubuntu on Python 3.12, 3.13 and 3.14. Install the wheel and source
-  archive separately using the [shared distribution check](#distribution-check).
+- [ ] Check Package on Windows and Ubuntu on Python 3.12, 3.13 and 3.14.
+  Install both formats using the [shared distribution check](#distribution-check).
+  Inspect the [core SBOM](#core-sbom) for the matching build.
 - [ ] Exercise the [offline walkthrough](../README.md#offline-policy-evaluation).
   Export 100 unique cases, inspect the standalone HTML and confirm the mock
   replay scores 2/100. Its default evaluation must exit `1`, not `0` or `2`.
@@ -78,6 +79,32 @@ It checks `pip check`, both CLI entry points, the installed version, the
 for each file and a zero exit code. A blocked console launcher is not a pass.
 Publish also supplies `--tag "$GITHUB_REF_NAME"`. Passing a proposed `--tag`
 locally only compares versions; it does not create a Git tag or upload files.
+
+## Core SBOM
+
+Package retains `core-sbom` from the Ubuntu Python 3.12 build. Publish builds
+its own distributions and generates a separate `core-sbom` **before** upload.
+Use the Publish copy for a release. Never substitute a different build's
+hashes, even for the same source revision. The upload directory must contain
+only the wheel and source archive. For a local rehearsal after `check_dist.py`:
+
+```sh
+python -m pip install "cyclonedx-python-lib[json-validation]>=11,<12" "packaging>=26"
+python tools/build_sbom.py dist modelwarden.cdx.json
+```
+
+Use a new output path outside `dist`. These are release tools, not package
+dependencies. The [generator](../tools/build_sbom.py) checks both artifacts'
+metadata and license notices and validates CycloneDX 1.6 JSON. It records the
+core package, the file containing the vendored picklescan lists, and SHA-256
+hashes of the two distribution files. It excludes the interpreter, build tools
+and optional extras. A new required dependency must be inventoried before the
+check can pass. CI supplies `--revision` with the checked-out Git SHA. That
+reference describes the build input; it is not a signed attestation.
+
+Save the SBOM with the release review before CI artifacts expire. Compare its
+VCS reference to the approved commit and verify each filename and SHA-256
+against the downloaded distribution. Stop rollout on a mismatch.
 
 ## Compatibility review
 
@@ -151,11 +178,37 @@ Account separately for any writes made after the backup.
 ## After an approved tag
 
 - [ ] Verify the tag matches the installed package version and the publish
-  workflow tested both artifacts before upload. Record the artifact hashes.
+  workflow tested both artifacts before upload. Retain its SBOM and verify
+  both published artifact hashes as described above.
 - [ ] Install the published version in a clean environment. Verify version,
   `doctor --json` and the offline example from the matching checkout.
 - [ ] If verification fails, pause rollout, pin the last verified release and
   issue a corrected version. Do not reuse an existing version or move its tag.
+
+## Development measurements, 2026-12-20
+
+Windows, CPython 3.12.10, `1.0.0.dev0` working tree compared with `05a442e`
+on the same host. These are local observations, not release acceptance or a
+replacement for a repeatable performance baseline. Each row reports the
+median of three runs per revision, with 1,000 items, one warm-up and five
+timed repeats per run. Peak traced Python allocations are not process RSS.
+
+| Workload | Previous median | Development median | Previous peak | Development peak |
+| --- | ---: | ---: | ---: | ---: |
+| `synthetic-json-v1` | 15.5308 ms | 14.7151 ms | 1,042,378 B | 1,043,705 B |
+| `synthetic-stream-v1` | 29.7583 ms | 30.3762 ms | 281,299 B | 283,289 B |
+
+Both revisions rendered more slowly than the earlier reference below.
+Reproduce under controlled load before changing a baseline; do not infer a
+speedup from these small samples. The benign set had no skips or flags across
+3 HDF5, 5 NumPy, 1 ONNX, 2 MCP and 1 RAG fixtures. This does not measure
+detection sensitivity.
+
+Coverage 7.18.0 with the pinned SARIF schema and strict deprecations measured
+4,477 / 4,840 lines (92.50%) and 1,469 / 1,736 branches (84.62%) in `src`.
+The suite passed 930 tests and 4 subtests. The 110 skips comprise 100 opt-in
+Qwen cases, one opt-in replay, six optional embedding cases and three
+filesystem checks unavailable on this Windows host.
 
 ## Development baseline, 2026-12-19
 

@@ -29,3 +29,15 @@ jobs:
 
       - name: Smoke test the installed wheel and sdist
         run: python tools/check_dist.py "${{ runner.temp }}/dist"
+
+      - name: Validate the core SBOM for this build
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: |
+          python -m pip install "cyclonedx-python-lib[json-validation]>=11,<12" "packaging>=26"
+          python tools/build_sbom.py "$RUNNER_TEMP/dist" modelwarden.cdx.json --revision "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        with:
+          name: core-sbom
+          path: modelwarden.cdx.json
+          if-no-files-found: error
