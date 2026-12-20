@@ -27,13 +27,35 @@ carry forward a passing result from a different revision.
   installed wheel and source archive. Review the *reasons*, not just exit 1.
   Verify `datasets breakdown` still reports ten families for the multilingual
   fixture. Check `python tools/benchmark.py --benign --json` and review the
-  five family denominators and all skips. Request a separate contributor's
-  timed walkthrough before claiming the onboarding target has been met.
+  five family denominators and all skips. Record the [independent first
+  review](#independent-first-review) before claiming the onboarding target.
 - [ ] Compare render performance on the same host and interpreter using the
   [benchmark procedure](../CONTRIBUTING.md#report-benchmark). Investigate any
   regression before adopting a new baseline.
 - [ ] Review changes to the public CLI, report fields, exit codes and runtime
   dependencies. Record any required migration or rollback steps.
+
+## Independent first review
+
+Give a new contributor the candidate SHA and a direct link to the matching
+[participant instructions](first-review.md), not the answer key. Confirm their
+checkout and empty environment before timing. Do not coach them. Record the
+revision, OS, Python, time to report, total time and any blockers in the
+release review with their consent. Count blocked attempts and assisted retries
+separately. No response means **unmeasured**, not a pass.
+
+For the bundled visibility example, check the explanation against this key:
+
+- Exit 1 means the review ran and returned `FAIL`. `case-004` newly allows
+  access where the pack requires a denial.
+- Both runs score 5/6. `case-005` changed from incomplete to correct. Its
+  missing earlier observation is not proof of an earlier denial or allowance.
+- These are mock decisions, not observations of a deployed application.
+
+The target for one attempt is a correct, unaided explanation within 10:00
+from starting installation. Record timing and correctness separately. Report
+the number of attempts, not a general usability claim. The installed CLI test
+checks the example outputs only; it cannot measure a person's understanding.
 
 ## Distribution check
 

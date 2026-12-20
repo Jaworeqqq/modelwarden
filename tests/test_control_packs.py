@@ -50,6 +50,59 @@ def test_reference_pack(name, expected, tmp_path, capsys):
         assert report["after"]["stages"]["executed"]["yes"] == 2
 
 
+def test_summary_and_full_report(tmp_path, capsys):
+    paths = samples("rag-visibility")
+    args = ["packs", "review", *map(str, paths), "--summary"]
+    output = tmp_path / "report.json"
+    assert main([*args, "-o", str(output)]) == 1
+    summary = capsys.readouterr().out
+    assert summary.startswith("FAIL | rag-visibility-v1 [mock]")
+    assert summary.count("5/6 correct") == 2
+    assert "Reasons: incorrect_allow, insufficient_evidence" in summary
+    assert "case-004: correct -> incorrect_allow" in summary
+    assert "case-005: incomplete -> correct" in summary
+    assert "case-004: expected deny, observed allow" in summary
+    assert "ref-" not in summary
+    raw, before, after = (path.read_text(encoding="utf-8") for path in paths)
+    assert json.loads(output.read_bytes()) == review_pack(before, after, pack=raw)
+    copy = tmp_path / "candidate.json"
+    copy.write_bytes(paths[2].read_bytes())
+    assert main(["packs", "review", str(paths[0]), str(paths[1]), str(copy),
+                 "--summary", "-o", str(copy)]) == 2
+    assert not capsys.readouterr().out and copy.read_bytes() == paths[2].read_bytes()
+
+
+def test_summary_unchanged_incomplete_case(capsys):
+    pack, _, candidate = samples("mcp-approval")
+    assert main(["packs", "review", str(pack), str(candidate), str(candidate), "--summary"]) == 1
+    summary = capsys.readouterr().out
+    assert summary.startswith("INSUFFICIENT_EVIDENCE")
+    assert "Changed outcomes: 0" in summary and "Candidate issues: 1" in summary
+    assert "case-002: require_approval recorded, stage evidence incomplete" in summary
+
+
+def test_summary_truncates_only_display(tmp_path, capsys):
+    definition = json.loads(samples("rag-visibility")[0].read_bytes())
+    definition["cases"] = [
+        dict(definition["cases"][0], id=f"case-{number:03d}") for number in range(1, 13)
+    ]
+    policy, baseline, candidate, output = [tmp_path / key for key in ("pack", "a", "b", "json")]
+    policy.write_text(json.dumps(definition))
+    pack = control_packs.load(policy.read_text())
+    log = {"schema_version": 1, "source": "mock", "pack": pack.metadata["pack"],
+           "policy_revision": pack.metadata["policy_revision"], "pack_sha256": pack.digest}
+    rows = {case.id: {"decision": case.expected, "ref": "ref-001"} for case in pack.cases}
+    baseline.write_text(json.dumps(dict(log, observations=rows)))
+    candidate.write_text(json.dumps(dict(log, observations={})))
+    assert main(["packs", "review", str(policy), str(baseline), str(candidate),
+                 "--summary", "-o", str(output)]) == 1
+    summary = capsys.readouterr().out
+    assert "observed missing (incomplete)" in summary and "case-011" not in summary
+    assert "2 more changes" in summary and "2 more issues" in summary
+    report = json.loads(output.read_bytes())
+    assert len(report["changes"]["transitions"]) == len(report["after"]["issues"]) == 12
+
+
 def test_new_pack_requires_only_data(tmp_path, capsys):
     definition = {
         "schema_version": 1, "pack": "desk-v1", "scope": "decision", "owner": "example-team",
@@ -78,6 +131,9 @@ def test_new_pack_requires_only_data(tmp_path, capsys):
     report = json.loads(capsys.readouterr().out)
     assert report["status"] == "PASS" and report["families"] == 1
     assert report["before"]["observations_sha256"] == report["after"]["observations_sha256"]
+    assert main([*args, "--summary"]) == 0
+    summary = capsys.readouterr().out
+    assert summary.startswith("PASS | desk-v1 [mock]") and "Candidate issues: 0" in summary
     assert main([*args, "-o", str(policy)]) == 2
     assert control_packs.load(policy.read_text()).digest == digest
     rows["case-101"]["decision"] = "deny"

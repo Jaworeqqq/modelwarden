@@ -239,9 +239,10 @@ Independent reviewer, exact commit, command and observed result:
 Time to reproduce and explain the first result from a clean install:
 ```
 
-Aim for a new contributor to reproduce and explain one result in ten minutes.
-Record this voluntarily in the review, not through telemetry. See the
-[offline walkthrough](README.md#open-control-packs).
+For an independent onboarding check, send the [first review](docs/first-review.md)
+directly to a new contributor before showing the worked examples. Use the
+[maintainer criteria](docs/release.md#independent-first-review) to record time
+and comprehension voluntarily, without telemetry.
 
 ## Adding a rule
 

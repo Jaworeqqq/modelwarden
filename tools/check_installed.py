@@ -106,6 +106,21 @@ def check_reviews() -> None:
         document = json.loads(cli("packs", "review", pack, before, after, expected=1))
         assert (document["status"], document["reasons"]) == (status, reasons), document
         assert document == sdk.review_pack(before=text(before), after=text(after), pack=text(pack))
+        summary = cli("packs", "review", pack, before, after, "--summary", expected=1).decode()
+        assert summary.startswith(f"{status} | {document['pack']} [mock]")
+        assert "ref-" not in summary
+        if name == "rag-visibility":
+            assert summary.count("5/6 correct") == 2
+            assert "case-004: expected deny, observed allow" in summary
+            assert "case-005: incomplete -> correct" in summary
+            assert document["source"] == "mock"
+            for side in ("before", "after"):
+                assert (document[side]["correct"], document[side]["total"]) == (5, 6)
+            assert document["changes"]["new_incorrect_allows"] == ["case-004"]
+            assert document["changes"]["transitions"] == [
+                {"id": "case-004", "before": "correct", "after": "incorrect_allow"},
+                {"id": "case-005", "before": "incomplete", "after": "correct"},
+            ]
 
 
 def main() -> None:

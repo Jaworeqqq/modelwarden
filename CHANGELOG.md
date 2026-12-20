@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- Added `packs review --summary` for a short text comparison alongside optional
+  full JSON export. Added a voluntary independent first-review exercise and
+  installed checks for the equal-score example. Exit codes are unchanged.
 - Published JSON schemas for the existing `stream` summary and `datasets
   breakdown` output. Source and installed CLI checks exercise both contracts.
 - Fixed strict warning handling on Python 3.14 for the changed `pickletools`

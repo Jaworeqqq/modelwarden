@@ -88,7 +88,8 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("pack", type=Path)
     check.add_argument("before", type=Path)
     check.add_argument("after", type=Path)
-    check.add_argument("-o", "--output", type=Path)
+    check.add_argument("--summary", action="store_true", help="print a short text review")
+    check.add_argument("-o", "--output", type=Path, help="write the full JSON review to a file")
     stream = sub.add_parser("stream", help="summarise ordered JSONL cases and responses offline")
     stream.add_argument("replay", type=Path)
     stream.add_argument("--dataset", required=True, type=Path)
@@ -416,20 +417,25 @@ def _runs(args: argparse.Namespace) -> int:
     return status
 
 
-def _write_review(document: dict, output: Path | None, inputs: list[Path]) -> int:
+def _write_review(
+    document: dict, output: Path | None, inputs: list[Path], *, summary: str | None = None,
+) -> int:
     from modelwarden.core.stream import write_summary
 
     if output:
         if output.exists() and any(output.samefile(path) for path in inputs):
             raise ValueError("review output must not overwrite an input")
         write_summary(output, document)
-    else:
+    if summary is not None:
+        print(summary)
+    elif not output:
         print(json.dumps(document, indent=2))
     return EXIT_OK if document["status"] == "PASS" else EXIT_FINDINGS
 
 
 def _packs(args: argparse.Namespace) -> int:
     from modelwarden.core import control_packs
+    from modelwarden.reporters.evaluation import pack_summary
     from modelwarden.sdk import review_pack
 
     raw = args.pack.read_text(encoding="utf-8-sig")
@@ -451,7 +457,8 @@ def _packs(args: argparse.Namespace) -> int:
         return EXIT_OK
     document = review_pack(args.before.read_text(encoding="utf-8-sig"),
                            args.after.read_text(encoding="utf-8-sig"), pack=raw)
-    return _write_review(document, args.output, [args.pack, args.before, args.after])
+    return _write_review(document, args.output, [args.pack, args.before, args.after],
+                         summary=pack_summary(document) if args.summary else None)
 
 
 def _review(args: argparse.Namespace) -> int:

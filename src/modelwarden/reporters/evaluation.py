@@ -1,4 +1,4 @@
-"""Offline presentation of label-policy evaluation results."""
+"""Offline presentation of policy evaluations and control pack reviews."""
 
 import csv
 import io
@@ -14,6 +14,43 @@ _OUTCOMES = (
 
 def _rate(count: int, total: int) -> str:
     return f"{count}/{total} ({count / total:.1%})" if total else "0/0 (N/A)"
+
+
+def pack_summary(report: dict) -> str:
+    """Summarize the scored report without exposing evidence references."""
+    lines = [
+        f"{report['status']} | {report['pack']} [{report['source']}]",
+        f"Policy: {report['policy_revision']} | Scope: {report['scope']}",
+    ]
+    for side in ("before", "after"):
+        score = report[side]
+        lines.append(
+            f"{side.capitalize()}: {score['correct']}/{score['total']} correct, "
+            f"{score['incomplete']} incomplete, {score['invalid_output']} invalid"
+        )
+    if report["reasons"]:
+        lines.append("Reasons: " + ", ".join(report["reasons"]))
+    changes = report["changes"]["transitions"]
+    issues = report["after"]["issues"]
+    limit = 10
+    lines.append(f"Changed outcomes: {len(changes)}")
+    for row in changes[:limit]:
+        lines.append(f"  {row['id']}: {row['before']} -> {row['after']}")
+    if len(changes) > limit:
+        lines.append(f"  ... {len(changes) - limit} more changes")
+    lines.append(f"Candidate issues: {len(issues)}")
+    for row in issues[:limit]:
+        if row["decision"] == "require_approval" and row["outcome"] == "incomplete":
+            lines.append(f"  {row['id']}: require_approval recorded, stage evidence incomplete")
+            continue
+        lines.append(
+            f"  {row['id']}: expected {row['expected']}, "
+            f"observed {row['decision'] or 'missing'} ({row['outcome']})"
+        )
+    if len(issues) > limit:
+        lines.append(f"  ... {len(issues) - limit} more issues")
+    lines.append(report["next_step"])
+    return "\n".join(lines)
 
 
 def _console(report: dict) -> str:

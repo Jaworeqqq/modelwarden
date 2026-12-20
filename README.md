@@ -245,6 +245,18 @@ or model responses. From the repository root after installation, validate a
 [visibility policy](examples/packs/rag-visibility.json) and two mock observation
 logs, then compare them. No keys, model, GPU or running application are needed.
 
+For a short terminal report, run:
+
+```bash
+python -m modelwarden packs review examples/packs/rag-visibility.json examples/packs/rag-visibility-before.json examples/packs/rag-visibility-after.json --summary
+```
+
+`--summary` shows the decision, before/after scores, reasons, up to ten changed
+outcomes and up to ten candidate issues. An unchanged issue can still block a
+review. Omitted rows are counted. Add `-o visibility-review.json` to keep the
+full JSON as well. Without `--summary`, output stays JSON. For automation, use
+the JSON contract, not the console wording.
+
 ```bash
 modelwarden packs validate examples/packs/rag-visibility.json examples/packs/rag-visibility-before.json examples/packs/rag-visibility-after.json
 modelwarden packs review examples/packs/rag-visibility.json examples/packs/rag-visibility-before.json examples/packs/rag-visibility-after.json -o visibility-review.json
