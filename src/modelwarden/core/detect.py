@@ -295,7 +295,9 @@ def _parses_as_pickle(fh: BinaryIO, size: int) -> bool | None:
     with_argument = 0
     with warnings.catch_warnings():
         warnings.filterwarnings(
-            "ignore", message="invalid escape sequence ", category=DeprecationWarning,
+            "ignore",
+            message=r"""invalid escape sequence |b["'].*?["'] is an invalid escape sequence\.""",
+            category=DeprecationWarning,
             module=r"^pickletools$",
         )
         try:

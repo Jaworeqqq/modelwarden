@@ -29,8 +29,25 @@ def test_format_probe_preserves_warning_policy():
 
 
 @pytest.mark.filterwarnings("error::DeprecationWarning")
+@pytest.mark.parametrize("message", [
+    r"invalid escape sequence '\q'",
+    r'b"\q" is an invalid escape sequence. Such sequences will not work in the future. ',
+])
+def test_format_probe_escape_warning_variants(monkeypatch, message):
+    def warning(stream):
+        warnings.warn_explicit(
+            message, DeprecationWarning, "pickletools.py", 1, module="pickletools",
+        )
+        return iter(())
+
+    monkeypatch.setattr(detect.pickletools, "genops", warning)
+    assert not detect.inspect_stream(io.BytesIO(b"text"), 4).formats
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
 @pytest.mark.parametrize(("message", "module"), [
     ("other warning", "pickletools"), (r"invalid escape sequence '\q'", "another_module"),
+    (r'b"\q" is an invalid escape sequence.', "another_module"),
 ])
 def test_format_probe_propagates_other_warnings(monkeypatch, message, module):
     def unrelated(stream):
