@@ -26,7 +26,11 @@ h2{font-size:17px}
 #count,#matches,#range,#identity,#notice,.meta,dt,label,summary{color:var(--muted);font-size:13px}
 #count{font-weight:400;margin-left:6px}
 #find{margin:14px 0}
-#runs{max-height:calc(100vh - 196px);overflow-y:auto}
+.run-filters{display:flex;gap:6px;margin-bottom:10px}
+.run-filters select{flex:1;padding-inline:7px}
+.run-filters button{padding-inline:9px}
+#runs{max-height:max(150px,calc(100vh - 244px));overflow-y:auto}
+#runs .badge{justify-self:start}
 #runs button{display:grid;grid-template-columns:minmax(0,1fr) auto;text-align:left;align-items:center;width:100%;gap:4px 10px;background:transparent;padding:13px 10px;border:0;border-radius:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #runs button:hover{background:#eaf1ef}
 #runs button[aria-current=true]{box-shadow:inset 3px 0 var(--teal);background:#dcefe8;color:#114d44}
@@ -137,6 +141,14 @@ button:disabled{opacity:.6;cursor:wait}
 #action-output{border-top:1px solid var(--line);margin-top:20px;padding-top:16px;overflow-wrap:anywhere}
 #action-output .line{margin-bottom:12px}
 #action-output .badge{font-size:14px}
+.policy-checks{margin:16px 0;font-variant-numeric:tabular-nums}
+#action-output .policy-checks .badge{font-size:12px}
+.evidence-warning{padding:8px 12px;border-left:3px solid #ad760c;background:#fff3cf;color:#694708}
+@media(max-width:520px){
+	#action-output :is(th,td){padding:8px 3px}
+	#action-output th{overflow-wrap:normal}
+	#action-output .policy-checks .badge{white-space:nowrap;padding:3px 5px}
+}
 .comparison-cases{margin:16px 0}
 .comparison-cases .tools :is(input,select){flex:1 1 190px;width:auto}
 .comparison-cases td:first-child{font:13px/1.5 var(--mono)}

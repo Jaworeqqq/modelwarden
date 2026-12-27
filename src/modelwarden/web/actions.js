@@ -353,15 +353,16 @@ function outcomeGroups(report) {
 }
 
 function comparisonCases(report) {
-  const previous = report.before.outcomes;
-  const regressions = new Set(report.regressions);
-  const improvements = new Set(report.improvements);
-  const changes = [];
-  for (const [id, later] of Object.entries(report.after.outcomes)) {
-    if (previous[id] === later) continue;
-    const kind = regressions.has(id) ? "regression" : improvements.has(id) ? "improvement" : "other";
-    changes.push({id, earlier: previous[id], later, kind});
-  }
+  const delta = report.changes || report;
+  const regressions = new Set(delta.regressions);
+  const improvements = new Set(delta.improvements);
+  const transitions = delta.transitions ?? Object.entries(report.after.outcomes)
+    .filter(([id, after]) => report.before.outcomes[id] !== after)
+    .map(([id, after]) => ({id, before: report.before.outcomes[id], after}));
+  const changes = transitions.map(({id, before, after}) => ({
+    id, earlier: before, later: after,
+    kind: regressions.has(id) ? "regression" : improvements.has(id) ? "improvement" : "other"
+  }));
   if (!changes.length) return element("p", "No case outcomes changed.");
 
   const section = element("div", null, "comparison-cases");
@@ -373,6 +374,12 @@ function comparisonCases(report) {
   filter.add(new Option(`Improvements (${improvements.size})`, "improvement"));
   const other = changes.length - regressions.size - improvements.size;
   if (other) filter.add(new Option(`Other changes (${other})`, "other"));
+  const policyFilters = new Map();
+  for (const [key, title] of [["new_unexpected_answers", "New unexpected answers"], ["new_over_refusals", "New over-refusals"]]) {
+    if (!delta[key]?.length) continue;
+    policyFilters.set(key, new Set(delta[key]));
+    filter.add(new Option(`${title} (${delta[key].length})`, key));
+  }
   const search = element("input");
   search.type = "search";
   search.placeholder = "Find a changed case by ID";
@@ -382,7 +389,8 @@ function comparisonCases(report) {
   const grid = element("div", null, "scroll");
   function render() {
     const term = search.value.trim().toLowerCase();
-    const rows = changes.filter(change => (filter.value === "all" || change.kind === filter.value) &&
+    const subset = policyFilters.get(filter.value);
+    const rows = changes.filter(change => (filter.value === "all" || change.kind === filter.value || subset?.has(change.id)) &&
       change.id.toLowerCase().includes(term)).map(({id, earlier, later, kind}) => [
         id, human(earlier), badge(human(later), kind === "regression" ? "bad" : kind === "improvement" ? "good" : "pending")
       ]);
@@ -396,6 +404,30 @@ function comparisonCases(report) {
   return section;
 }
 
+function comparisonChecks(score) {
+  const {profile, failures} = score.gate;
+  const checks = {};
+  for (const [key, observed] of Object.entries(observedCounts(score))) {
+    if (key in profile) checks[key] = {limit: profile[key], observed, passed: !failures.includes(key)};
+  }
+  return checks;
+}
+
+function showChecks(checks, title) {
+  const labels = {
+    min_correct: "Correct answers", min_public_correct: "Correct public answers",
+    min_restricted_correct: "Correct restricted answers", max_incomplete: "Incomplete cases",
+    max_unexpected_answer: "Unexpected answers"
+  };
+  const rows = Object.entries(checks).sort(([, left], [, right]) => left.passed - right.passed)
+    .map(([key, check]) => [labels[key] || human(key),
+      `${key.startsWith("min_") ? "At least" : "At most"} ${check.limit}`, check.observed,
+      check.passed ? badge("Passed", "good") : badge("Failed", "bad")]);
+  const grid = element("div", null, "policy-checks");
+  table(grid, [title, "Required", "Actual", "Result"], rows);
+  output.append(grid);
+}
+
 function displayResult(action, result, submitted) {
   const {status, report} = result;
   const tone = {PASS: "good", FAIL: "bad", INSUFFICIENT_EVIDENCE: "pending"};
@@ -407,6 +439,10 @@ function displayResult(action, result, submitted) {
   if (action === "verify") label = report.digest_checked ? "Digest and manifest verified" : "Manifest verified";
   heading.append(badge(label, action === "compare" && !report.after.gate && status === "PASS" ? "" : tone[status] || "good"));
   output.append(heading);
+  if (action === "review") {
+    heading.append(element("strong", form.elements.profile.files[0].name));
+    output.append(element("p", report.next_step));
+  }
   if (action === "evaluate") {
     const summary = fields.querySelector("dl");
     output.append(element("p", `Pass criteria: ${summary.lastElementChild.textContent} · ${result.run_id ? "Saved to history" : "Not saved"}`, "meta"));
@@ -485,29 +521,38 @@ function displayResult(action, result, submitted) {
     const rows = ["before", "after"].map(side => {
       const data = report[side];
       const run = element("div", side === "before" ? "Earlier" : "Later");
-      if (action === "compare") run.append(element("div", data.model, "meta"));
+      if (data.model) run.append(element("div", data.model, "meta"));
+      if (action === "review") return [run, `${data.valid}/${data.total}`, data.correct, data.incomplete, data.invalid_output];
       return [run, data.correct ?? data.counts?.correct ?? 0, data.total, data.incomplete ?? data.counts?.incomplete ?? 0];
     });
     const grid = element("div");
-    table(grid, ["Run", "Correct", "Total", "Incomplete"], rows);
+    const headers = action === "review" ? ["Run", "Valid", "Correct", "Incomplete", "Invalid"] : ["Run", "Correct", "Total", "Incomplete"];
+    table(grid, headers, rows);
     output.append(grid);
-    if (report.regressions) output.append(element("p", `${counted(report.regressions.length, "regression")} · ${counted(report.improvements.length, "improvement")}`));
+    const delta = action === "review" ? report.changes : report;
+    if (delta.regressions) output.append(element("p", `${counted(delta.regressions.length, "regression")} · ${counted(delta.improvements.length, "improvement")}`));
   } else {
     const grid = element("div");
     table(grid, ["Field", "Result"], Object.entries(report).filter(([, value]) => typeof value !== "object")
       .map(([key, value]) => [human(key), String(value)]));
     output.append(grid);
   }
-  const reasons = result.gate?.failures || report.reasons || report.after?.gate?.failures;
-  for (const reason of reasons || []) {
-    const check = result.gate?.checks?.[reason];
-    const labels = {min_correct: "Correct answers", max_incomplete: "Incomplete cases", max_unexpected_answer: "Unexpected answers"};
-    const threshold = reason.startsWith("min_") ? "minimum" : "maximum";
-    const explanation = check ? `${labels[reason] || human(reason)}: ${check.observed} (${threshold} ${check.limit})` : human(reason);
-    output.append(element("p", explanation, "failure"));
+  let checks = result.gate?.checks;
+  if (action === "review") checks = report.checks;
+  if (action === "compare" && report.after.gate) checks = comparisonChecks(report.after);
+  for (const reason of report.reasons || []) {
+    if (checks?.[reason]) continue;
+    if (action === "review" && reason === "new_unexpected_answers") {
+      output.append(element("p", `Review failed: ${counted(report.changes.new_unexpected_answers.length, "new unexpected answer")} in the later run.`, "failure"));
+    } else if (action === "review" && reason === "insufficient_evidence") {
+      const missing = ["before", "after"].filter(side => report[side].valid < report[side].total);
+      const scope = missing.length === 2 ? "Both runs have" : missing[0] === "before" ? "The earlier run has" : "The later run has";
+      output.append(element("p", `${scope} incomplete or invalid responses.`, "evidence-warning"));
+    } else output.append(element("p", human(reason), "failure"));
   }
+  if (checks) showChecks(checks, action === "evaluate" ? "Criterion" : "Later run");
   if (action === "evaluate") output.append(outcomeGroups(report));
-  if (action === "compare") output.append(comparisonCases(report));
+  if (action === "compare" || action === "review") output.append(comparisonCases(report));
   const links = element("div", null, "line downloads");
   download(links, "Report JSON", `${action}.json`, report);
   if (result.dataset) download(links, "Cases JSON", "cases.json", result.dataset);

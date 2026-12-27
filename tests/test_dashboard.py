@@ -138,6 +138,9 @@ def test_first_evaluation(dashboard_page, tmp_path):
     page.get_by_role("button", name="Continue").click()
     page.get_by_role("button", name="Run evaluation").click()
     expect(page.locator("#action-output")).to_contain_text("Not saved")
+    expect(page.locator(".policy-checks td")).to_have_text([
+        "Correct answers", "At least 100", "2", "Failed",
+    ])
     search = page.get_by_role("searchbox", name="Find a case by ID")
     search.fill("PUBLIC-TEXT-SINGLE-RED")
     expect(page.locator(".outcomes li:visible")).to_have_text(["public-text-single-red"])
@@ -335,12 +338,21 @@ def test_compare_order_and_changes(dashboard_page):
     page.get_by_role("button", name="Back").click()
     advance.click()
     expect(earlier).to_contain_text("colors-replay.json")
+    profile = (examples / "colors-review.toml").read_text().replace(
+        "max_incomplete = 1", "max_incomplete = 0"
+    )
+    page.set_input_files("[name=profile]", {
+        "name": "strict.toml", "mimeType": "text/plain", "buffer": profile.encode(),
+    })
     with page.expect_response("**/api/actions/compare") as response:
         page.get_by_role("button", name="Compare runs").click()
     submitted = response.value.request.post_data_json
     for key, filename in [("before", "colors-replay.json"), ("after", "colors-incomplete.json")]:
         assert json.loads(submitted[key]) == json.loads((examples / filename).read_bytes())
     expect(page.locator("#action-output")).to_contain_text("Comparison failed")
+    expect(page.locator(".policy-checks tbody tr").first.locator("td")).to_have_text([
+        "Incomplete cases", "At most 0", "1", "Failed",
+    ])
     row = page.locator(".comparison-cases tbody tr")
     expect(row.locator("td")).to_have_text(["restricted-a", "correct", "incomplete"])
 
@@ -379,6 +391,81 @@ def test_compare_equal_scores(dashboard_page):
     expect(rows.locator("td")).to_have_text([
         "public-text-single-red", "over refusal", "incomplete",
     ])
+
+
+def test_policy_review_decisions(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.set_viewport_size({"width": 320, "height": 740})
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    page.click("#actions")
+    page.locator("#action-list button").filter(has_text="Review a policy").click()
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    advance = page.get_by_role("button", name="Continue")
+    output = page.locator("#action-output")
+    for scenario, status in [("incomplete", "INSUFFICIENT EVIDENCE"), ("unexpected", "FAIL"),
+                             ("replay", "PASS")]:
+        advance.click()
+        page.set_input_files("[name=before]", examples / "colors-replay.json")
+        page.set_input_files("[name=after]", examples / f"colors-{scenario}.json")
+        advance.click()
+        page.set_input_files("[name=profile]", examples / "colors-review.toml")
+        page.get_by_role("button", name="Review policy").click()
+        expect(output.locator(".badge").first).to_have_text(status)
+        expect(output.locator(".policy-checks .good")).to_have_count(4)
+        assert page.locator(".action-body").evaluate("el => el.scrollWidth === el.clientWidth")
+        if scenario == "incomplete":
+            expect(output).to_contain_text("Supply complete, valid observations")
+            expect(output).to_contain_text("The later run has incomplete or invalid responses")
+        elif scenario == "unexpected":
+            expect(output).to_contain_text("1 new unexpected answer")
+            output.get_by_label("Type of change").select_option("new_unexpected_answers")
+            expect(output.locator(".comparison-cases td")).to_have_text([
+                "restricted-a", "correct", "unexpected answer",
+            ])
+        else:
+            expect(output).to_contain_text("No case outcomes changed.")
+            break
+        page.get_by_role("button", name="Edit inputs").click()
+
+
+def test_saved_run_filters(dashboard_page, actions):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    raw = json.dumps({"model": "demo", "source": "mock", "responses": {}})
+    ids = []
+    for minimum in (0, 2, 3):
+        result = actions("evaluate", {"replay": raw, "save": True, "minimum": minimum,
+                                      "revision": f"build-{minimum}"})
+        ids.append(result["run_id"])
+    actions("pin", {"id": ids[0], "name": "stable"})
+    page.reload()
+    expect(page.locator("article")).to_be_visible()
+    comparison = page.locator("#before")
+    expect(comparison.locator("optgroup").first).to_have_attribute("label", "Pinned baselines")
+    expect(comparison.locator("optgroup").first).to_contain_text("@stable")
+    expect(comparison).to_have_value(ids[1])
+    export = page.locator("#export a").first
+    original = export.get_attribute("href")
+    buttons = page.locator("#runs button")
+    for mode, count in [("incomplete", 3), ("failed", 2), ("passed", 1), ("pinned", 1)]:
+        page.get_by_label("Filter saved runs").select_option(mode)
+        expect(buttons).to_have_count(count)
+    expect(buttons).to_contain_text("@stable")
+    search = page.get_by_role("searchbox", name="Search runs")
+    search.fill("BUILD-2")
+    expect(page.locator("#runs")).to_have_text("No matching runs.")
+    page.get_by_role("button", name="Clear run filters").click()
+    expect(buttons).to_have_count(3)
+    expect(search).to_be_focused()
+    search.fill("BUILD-2")
+    expect(buttons).to_have_count(1)
+    expect(buttons).to_contain_text("Failed")
+    assert original and export.get_attribute("href") == original
+    expect(comparison).to_have_value(ids[1])
 
 
 def test_action_boundaries(actions, tmp_path):

@@ -40,6 +40,15 @@ function table(target, columns, rows) {
   target.scrollTop = 0;
 }
 
+function observedCounts(score) {
+  return {
+    min_correct: score.counts.correct ?? 0, max_incomplete: score.counts.incomplete ?? 0,
+    max_unexpected_answer: score.counts.unexpected_answer ?? 0,
+    min_public_correct: score.categories?.public?.counts.correct ?? 0,
+    min_restricted_correct: score.categories?.restricted?.counts.correct ?? 0
+  };
+}
+
 function notice(message) {
   find("#notice").textContent = message;
   find("#notice").hidden = !message;
@@ -55,19 +64,34 @@ function pinLabel(id) {
   return Object.keys(pins).filter(name => pins[name] === id).map(name => `@${name}`).join(", ");
 }
 
+function resetRunFilters() {
+  find("#find").value = "";
+  find("#run-filter").value = "all";
+}
+
 function runList() {
   const term = find("#find").value.trim().toLowerCase();
-  const visible = runs.filter(run => [run.model, run.dataset, run.id, run.source, pinLabel(run.id)]
-    .some(text => text.toLowerCase().includes(term))).reverse();
-  find("#count").textContent = visible.length;
+  const filter = find("#run-filter").value;
+  const visible = runs.filter(run => {
+    if (filter === "pinned" && !pinLabel(run.id)) return false;
+    if (filter === "failed" && run.passed) return false;
+    if (filter === "passed" && !run.passed) return false;
+    if (filter === "incomplete" && !run.incomplete) return false;
+    return !term || [run.model, run.dataset, run.id, run.source, run.revision, pinLabel(run.id)]
+      .some(text => text?.toLowerCase().includes(term));
+  }).reverse();
+  find("#count").textContent = `${visible.length} / ${runs.length}`;
+  find("#clear-runs").disabled = !term && filter === "all";
   const list = find("#runs");
   list.replaceChildren();
   for (const run of visible) {
     const button = element("button");
     button.setAttribute("aria-current", String(run.id === selection?.id));
     button.append(element("strong", run.model), element("span", percent(run), "number"),
+      badge(run.passed ? "Passed" : "Failed", run.passed ? "good" : "bad"),
       element("span", `${time(run)} · ${run.id.slice(0, 7)}`, "meta"),
       element("span", `${run.dataset} · ${run.source} ${pinLabel(run.id)}`, "meta"));
+    if (run.revision) button.append(element("span", run.revision, "meta"));
     button.onclick = () => select(run);
     list.append(button);
   }
@@ -80,13 +104,20 @@ function select(run, preferred) {
   const previous = series[series.indexOf(run) - 1];
   const menu = find("#before");
   menu.replaceChildren(new Option("No comparison", ""));
+  const pinned = element("optgroup");
+  pinned.label = "Pinned baselines";
+  const others = element("optgroup");
+  others.label = "Other compatible runs";
   for (const item of runs.slice().reverse()) {
     if (!compatible(item, run) || item.id === run.id) continue;
-    const label = [percent(item), pinLabel(item.id) || item.model, item.id.slice(0, 7)];
+    const baseline = pinLabel(item.id);
+    const label = [percent(item), baseline || item.model, item.id.slice(0, 7)];
     const option = new Option(label.join(" · "), item.id);
     option.title = `${item.model} · ${time(item)} · ${item.id}`;
-    menu.add(option);
+    (baseline ? pinned : others).append(option);
   }
+  if (pinned.childElementCount) menu.append(pinned);
+  if (others.childElementCount) menu.append(others);
   menu.value = preferred ?? previous?.id ?? "";
   if (menu.selectedIndex < 0) menu.value = "";
   runList();
@@ -178,12 +209,7 @@ function render() {
   cases();
   const gate = score.gate;
   const limits = gate?.profile ?? {min_correct: run.min_correct};
-  const observed = {
-    dataset: run.dataset, source: run.source, min_correct: selection.correct,
-    max_incomplete: selection.incomplete, max_unexpected_answer: score.counts.unexpected_answer ?? 0,
-    min_public_correct: score.categories?.public?.counts.correct ?? 0,
-    min_restricted_correct: score.categories?.restricted?.counts.correct ?? 0
-  };
+  const observed = {dataset: run.dataset, source: run.source, ...observedCounts(score)};
   const rows = Object.entries(limits).map(([key, limit]) => {
     const failed = gate ? gate.failures.includes(key) : !run.passed;
     return [human(key), String(limit), observed[key], failed ? badge("Failed", "bad") : badge("Passed", "good")];
@@ -285,6 +311,7 @@ async function refresh(preferredId) {
       notice(data.datasets ? "" : "No saved evaluations in this database.");
       return;
     }
+    if (preferredId) resetRunFilters();
     const retained = runs.find(item => item.id === (preferredId || selection?.id));
     select(retained || runs.at(-1), retained && !preferredId ? find("#before").value : undefined);
   } catch (error) {
@@ -303,6 +330,12 @@ for (const button of document.querySelectorAll("#tabs button")) {
 find("#before").onchange = loadSelection;
 find("#refresh").onclick = () => refresh();
 find("#find").oninput = runList;
+find("#run-filter").onchange = runList;
+find("#clear-runs").onclick = () => {
+  resetRunFilters();
+  runList();
+  find("#find").focus();
+};
 find("#query").oninput = cases;
 find("#filter").onchange = cases;
 new ResizeObserver(chart).observe(find("#plot"));

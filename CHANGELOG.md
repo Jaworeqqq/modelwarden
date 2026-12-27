@@ -5,6 +5,12 @@ cadence.
 
 ## Unreleased
 
+- Policy reviews show valid, incomplete and invalid responses, the recommended
+  next step and searchable case transitions. Dashboard results separate numeric
+  thresholds from missing evidence and new unexpected answers.
+- Saved runs can be filtered by policy outcome, completeness and pinned status,
+  and searched by revision. Compatible pinned baselines appear first in the
+  comparison menu.
 - The dashboard previews both replays before comparison or policy review,
   warns about identical contents and can swap their order. Comparison results
   show searchable case changes, including changes at equal accuracy.

@@ -30,8 +30,18 @@
   </section>
   <main hidden>
     <aside>
-      <h2>Runs <span id="count"></span></h2>
-      <input id="find" type="search" aria-label="Search runs" placeholder="Model, dataset or run ID">
+      <h2>Runs <span id="count" aria-live="polite"></span></h2>
+      <input id="find" type="search" aria-label="Search runs" placeholder="Model, dataset, revision or ID">
+      <div class="run-filters">
+        <select id="run-filter" aria-label="Filter saved runs">
+          <option value="all">All runs</option>
+          <option value="pinned">Pinned baselines</option>
+          <option value="failed">Failed policy</option>
+          <option value="passed">Passed policy</option>
+          <option value="incomplete">Incomplete runs</option>
+        </select>
+        <button id="clear-runs" aria-label="Clear run filters" disabled>Clear</button>
+      </div>
       <nav id="runs" aria-label="Saved evaluations"></nav>
     </aside>
     <article hidden>

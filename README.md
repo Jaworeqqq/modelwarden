@@ -392,6 +392,13 @@ coverage counts. With a comparison and a saved candidate profile, the separate
 review badge includes the transition and completeness checks. Evidence lists
 reasons and changed or unknown settings. Refresh never changes the database.
 
+Search saved runs by model, dataset, source, revision, run ID or baseline name.
+Combine the search with **Pinned baselines**, **Failed policy**, **Passed policy**
+or **Incomplete runs**. Incomplete runs can still pass a permissive policy.
+**Clear** resets both filters. Filtering the list does not change the open
+report or export. **Compare with** groups compatible pinned runs first without
+overriding the default comparison.
+
 Export downloads the complete selected score, or both scores in comparison
 order, as JSON, CSV or standalone HTML. Case filters affect only the display.
 Use No comparison for a single JSON score. Downloads can contain model names,
@@ -446,6 +453,15 @@ non-correct outcomes. Filters do not change the downloaded reports.
 **Swap order** reverses the comparison without reselecting files. Identical
 files trigger a warning but can still be compared. The same preview is
 available in **Review a policy**, which requires a TOML policy.
+
+**Review a policy.** Use the same two files with `examples/colors-review.toml`.
+The later run has only one valid response out of two. All four numeric checks
+pass, but the review reports **INSUFFICIENT EVIDENCE**. Choose **Edit inputs**
+and replace the later replay with `examples/colors-unexpected.json`. The review
+now reports **FAIL**: a new unexpected answer counts against the review even
+when the later run meets every numeric limit. Filter by **New unexpected
+answers** to see the affected case. For evaluations and comparisons with a
+policy, failed numeric checks appear first with the required and actual values.
 
 | Actions | Available offline |
 | --- | --- |
