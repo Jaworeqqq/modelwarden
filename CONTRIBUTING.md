@@ -23,8 +23,9 @@ It is informational; the bare test matrix remains independent of coverage.
 
 ## Dashboard browser test
 
-The optional browser tests cover the first evaluation, changes to pass criteria
-and correction of invalid uploads. Each uses a temporary database, mock responses and
+The optional browser tests cover the first evaluation, changes to pass criteria,
+upload corrections, replay order and case filters at equal accuracy.
+Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:
 

@@ -435,6 +435,18 @@ result, **Review and save** returns to the final step. Only **Run and save**
 reruns the evaluation and saves a score. JSON, gate JSON, JUnit XML, HTML and
 CSV downloads are available even without saving the run.
 
+**Compare two runs.** Choose **Custom dataset** and `examples/colors.jsonl`.
+Use `examples/colors-replay.json` as the earlier run and
+`examples/colors-incomplete.json` as the later run. Check the model names,
+filenames and response counts before choosing **Compare runs**. The result
+shows `restricted-a` changing from correct to incomplete. Filter by change
+type or search by case ID. **Other changes** covers transitions between two
+non-correct outcomes. Filters do not change the downloaded reports.
+
+**Swap order** reverses the comparison without reselecting files. Identical
+files trigger a warning but can still be compared. The same preview is
+available in **Review a policy**, which requires a TOML policy.
+
 | Actions | Available offline |
 | --- | --- |
 | Evaluation | Score a replay, compare two replays, review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
@@ -445,7 +457,8 @@ CSV downloads are available even without saving the run.
 
 The wizard checks selected files before advancing. It flags empty files,
 invalid UTF-8 text, malformed JSON and common replay/dataset mix-ups. For
-malformed JSONL, it identifies the line number. Replace only the flagged file;
+custom datasets, it also checks missing, duplicate and unknown case IDs.
+It reports the line number for malformed JSONL. Replace only the flagged file;
 the other selections stay in place. These checks do not replace the local
 server's validation of the complete request, policy or evidence bundle.
 

@@ -25,7 +25,7 @@ const categories = find("#category-select"), searchTasks = find("#task-search");
 let builtins = [], datasetTotals = {}, pending = false, downloads = [], step = 0, activeAction;
 const stepNames = {
   "dataset replay": "Input data", dataset: "Dataset", replay: "Responses", gate: "Pass criteria",
-  save: "Review", "before after": "Two runs", profile: "Policy", "profile?": "Optional policy",
+  save: "Review", "before after": "Two runs", profile: "Review and policy", "profile?": "Review",
   pack: "Control pack", "before? after? holdout?": "Optional checks", archive: "Bundle", digest: "Trusted digest"
 };
 
@@ -191,6 +191,36 @@ function addField(key, action) {
   }
 }
 
+function reviewReplays(container, identical) {
+  const {dataset, cases, before, after} = form.elements;
+  const custom = dataset.value === "upload";
+  const name = custom ? cases.dataset.name : dataset.value;
+  const total = custom ? cases.dataset.total : datasetTotals[name];
+  const summary = element("dl");
+  summary.append(element("dt", "Dataset"), element("dd", name));
+  for (const [title, input] of [["Earlier", before], ["Later", after]]) {
+    const {model, count} = input.replayInfo;
+    const row = element("dd");
+    row.append(element("strong", model), element("div", input.files[0].name),
+      element("div", `${counted(count, "response")}${total ? ` for ${counted(Number(total), "case")}` : ""}`, "meta"));
+    summary.append(element("dt", title), row);
+  }
+  container.replaceChildren(summary);
+  if (identical) {
+    container.append(element("p", "The two replay files have identical contents.", "pending"));
+  } else {
+    const swap = element("button", "Swap order");
+    swap.type = "button";
+    swap.onclick = () => {
+      [before.files, after.files] = [after.files, before.files];
+      [before.replayInfo, after.replayInfo] = [after.replayInfo, before.replayInfo];
+      reviewReplays(container, false);
+      container.querySelector("button").focus();
+    };
+    container.append(swap);
+  }
+}
+
 function showStep(index) {
   step = index;
   clearResult();
@@ -213,7 +243,7 @@ function showStep(index) {
   find("#back").hidden = !step;
   find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
   if (current.querySelector('[name="gate"]')) updateCriteria();
-  if (current.querySelector("dl")) {
+  if (activeAction === "evaluate" && current.querySelector("dl")) {
     const controls = form.elements;
     controls.save.onchange();
     const sample = controls.sample.checked;
@@ -247,6 +277,7 @@ function chooseAction(name, example = false) {
     page.dataset.title = stepNames[group] || title;
     fields.append(page);
     if (group === "save") page.append(element("dl"));
+    if (group.startsWith("profile")) page.append(element("div", null, "replay-review"));
     if (group) for (const key of group.split(" ")) addField(key, name);
   }
   if (example) form.elements.sample.click();
@@ -318,6 +349,50 @@ function outcomeGroups(report) {
     empty.hidden = !!section.querySelector("details:not([hidden])");
   };
   search.oninput();
+  return section;
+}
+
+function comparisonCases(report) {
+  const previous = report.before.outcomes;
+  const regressions = new Set(report.regressions);
+  const improvements = new Set(report.improvements);
+  const changes = [];
+  for (const [id, later] of Object.entries(report.after.outcomes)) {
+    if (previous[id] === later) continue;
+    const kind = regressions.has(id) ? "regression" : improvements.has(id) ? "improvement" : "other";
+    changes.push({id, earlier: previous[id], later, kind});
+  }
+  if (!changes.length) return element("p", "No case outcomes changed.");
+
+  const section = element("div", null, "comparison-cases");
+  const tools = element("div", null, "tools");
+  const filter = element("select");
+  filter.setAttribute("aria-label", "Type of change");
+  filter.add(new Option(`All changes (${changes.length})`, "all"));
+  filter.add(new Option(`Regressions (${regressions.size})`, "regression"));
+  filter.add(new Option(`Improvements (${improvements.size})`, "improvement"));
+  const other = changes.length - regressions.size - improvements.size;
+  if (other) filter.add(new Option(`Other changes (${other})`, "other"));
+  const search = element("input");
+  search.type = "search";
+  search.placeholder = "Find a changed case by ID";
+  search.setAttribute("aria-label", search.placeholder);
+  const count = element("span", null, "meta");
+  count.setAttribute("role", "status");
+  const grid = element("div", null, "scroll");
+  function render() {
+    const term = search.value.trim().toLowerCase();
+    const rows = changes.filter(change => (filter.value === "all" || change.kind === filter.value) &&
+      change.id.toLowerCase().includes(term)).map(({id, earlier, later, kind}) => [
+        id, human(earlier), badge(human(later), kind === "regression" ? "bad" : kind === "improvement" ? "good" : "pending")
+      ]);
+    count.textContent = `${rows.length} / ${changes.length}`;
+    table(grid, ["Case ID", "Earlier", "Later"], rows);
+  }
+  filter.onchange = search.oninput = render;
+  tools.append(filter, search, count);
+  section.append(tools, grid);
+  render();
   return section;
 }
 
@@ -409,7 +484,9 @@ function displayResult(action, result, submitted) {
   } else if (report.before && report.after) {
     const rows = ["before", "after"].map(side => {
       const data = report[side];
-      return [side, data.correct ?? data.counts?.correct ?? 0, data.total, data.incomplete ?? data.counts?.incomplete ?? 0];
+      const run = element("div", side === "before" ? "Earlier" : "Later");
+      if (action === "compare") run.append(element("div", data.model, "meta"));
+      return [run, data.correct ?? data.counts?.correct ?? 0, data.total, data.incomplete ?? data.counts?.incomplete ?? 0];
     });
     const grid = element("div");
     table(grid, ["Run", "Correct", "Total", "Incomplete"], rows);
@@ -430,6 +507,7 @@ function displayResult(action, result, submitted) {
     output.append(element("p", explanation, "failure"));
   }
   if (action === "evaluate") output.append(outcomeGroups(report));
+  if (action === "compare") output.append(comparisonCases(report));
   const links = element("div", null, "line downloads");
   download(links, "Report JSON", `${action}.json`, report);
   if (result.dataset) download(links, "Cases JSON", "cases.json", result.dataset);
@@ -454,11 +532,19 @@ function displayResult(action, result, submitted) {
   title.focus();
 }
 
-function rememberDataset(name, total) {
+function addCaseId(ids, record, position) {
+  const id = record?.id;
+  if (typeof id !== "string" || !id.trim()) throw new Error(`Missing case ID at ${position}.`);
+  if (ids.has(id)) throw new Error(`Duplicate case ID at ${position}: ${id}.`);
+  ids.add(id);
+}
+
+function rememberDataset(name, ids) {
   if (typeof name !== "string" || !name.trim()) throw new Error("Expected a dataset name.");
-  const metadata = form.elements.cases.dataset;
-  metadata.name = name;
-  metadata.total = total;
+  const cases = form.elements.cases;
+  cases.dataset.name = name;
+  cases.dataset.total = ids.size;
+  cases.caseIds = ids;
 }
 
 function checkReplayDataset(record) {
@@ -473,6 +559,20 @@ function checkReplayDataset(record) {
   if ((record.schema_version === undefined ? 1 : record.schema_version) !== version) {
     throw new Error(`Choose a version ${version} replay for ${selected}.`);
   }
+  if (version === 2 && (typeof record.dataset_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(record.dataset_sha256))) {
+    throw new Error("A version 2 replay needs a valid dataset_sha256 value from the dataset report.");
+  }
+  if (version === 1 && record.dataset_sha256 !== undefined) {
+    throw new Error("A version 1 replay must not include dataset_sha256.");
+  }
+  for (const [id, response] of Object.entries(record.responses)) {
+    if (dataset.value === "upload" && !cases.caseIds.has(id)) {
+      throw new Error(`Unknown case ID: ${id}. Choose a replay matching ${selected}.`);
+    }
+    if (!response || typeof response !== "object" || Array.isArray(response)) {
+      throw new Error(`Expected a response object for case ${id}.`);
+    }
+  }
 }
 
 function checkJSON(text, key, lines) {
@@ -480,19 +580,22 @@ function checkJSON(text, key, lines) {
     const rows = text.split(/\r\n?|\n/);
     let records = 0;
     let header;
+    const ids = key === "cases" && activeAction !== "stream" ? new Set() : null;
     for (const [index, row] of rows.entries()) {
       if (!row.trim()) continue;
+      let record;
       try {
-        const record = JSON.parse(row.replace(/^\uFEFF/, ""));
-        if (!records) header = record;
-        records++;
+        record = JSON.parse(row.replace(/^\uFEFF/, ""));
       } catch {
         throw new Error(`Invalid JSON on line ${index + 1}. Each line must be a JSON record.`);
       }
+      if (!records) header = record;
+      else if (ids) addCaseId(ids, record, `line ${index + 1}`);
+      records++;
     }
     if (key === "cases") {
       if (records < 2) throw new Error("Expected a header and at least one case.");
-      if (activeAction !== "stream") rememberDataset(header?.dataset, records - 1);
+      if (ids) rememberDataset(header?.dataset, ids);
     }
     return;
   }
@@ -505,7 +608,9 @@ function checkJSON(text, key, lines) {
   if (key === "cases") {
     if (!Array.isArray(record?.cases)) throw new Error("Expected a dataset with a cases list, not a replay.");
     if (!record.cases.length) throw new Error("Expected at least one case.");
-    rememberDataset(record.dataset, record.cases.length);
+    const ids = new Set();
+    record.cases.forEach((item, index) => addCaseId(ids, item, `case ${index + 1}`));
+    rememberDataset(record.dataset, ids);
     return;
   }
   if (!activeAction.endsWith("pack") && ["replay", "before", "after"].includes(key)) {
@@ -517,6 +622,9 @@ function checkJSON(text, key, lines) {
     }
     checkReplayDataset(record);
     if (activeAction === "evaluate") form.elements.replay.dataset.count = Object.keys(record.responses).length;
+    if (["compare", "review"].includes(activeAction)) {
+      form.elements[key].replayInfo = {model: record.model, count: Object.keys(record.responses).length};
+    }
   }
 }
 
@@ -594,6 +702,8 @@ async function submitAction(action, confirmed) {
   try {
     const data = confirmed || await inputs(values);
     if (advance) {
+      const review = fields.children[step + 1].querySelector(".replay-review");
+      if (review) reviewReplays(review, data.before === data.after);
       showStep(step + 1);
       return;
     }

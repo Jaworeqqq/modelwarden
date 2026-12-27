@@ -271,12 +271,27 @@ def test_upload_correction(dashboard_page):
     error = page.locator("#action-message")
     expect(error).to_contain_text("cases.jsonl: Invalid JSON on line 3")
     expect(cases).to_be_focused()
+    cases.set_input_files({"name": "cases.jsonl", "mimeType": "application/jsonl",
+                           "buffer": b'{"dataset":"demo-v1"}\n{"id":"a"}\n\n{"id":"a"}'})
+    advance.click()
+    expect(error).to_contain_text("Duplicate case ID at line 4: a")
+    cases.set_input_files({"name": "cases.json", "mimeType": "application/json",
+                           "buffer": b'{"dataset":"demo-v1","cases":[{}]}'})
+    advance.click()
+    expect(error).to_contain_text("Missing case ID at case 1")
     cases.set_input_files(examples / "colors.jsonl")
     advance.click()
     page.set_input_files("[name=before]", examples / "colors-replay.json")
     later = page.locator("[name=after]")
+    replay = json.loads((examples / "colors-replay.json").read_bytes())
+    unknown = {**replay, "responses": {"public-missing": {}}}
+    invalid = {**replay, "responses": {"public-a": None}}
     for content, problem in [(b"", "empty"), (b"\xff", "UTF-8"), (b"{", "Invalid JSON"),
                              (b'{"cases":[]}', "Expected a replay"),
+                             (json.dumps(unknown).encode(), "Unknown case ID: public-missing"),
+                             (json.dumps(invalid).encode(), "response object for case public-a"),
+                             (json.dumps({**replay, "dataset_sha256": ""}).encode(),
+                              "valid dataset_sha256"),
                              (b'{"model":"demo","responses":{}}',
                               "Replay is for label-policy-v1, but colors-demo-v1"),
                              (b'{"model":"demo","dataset":"colors-demo-v1","responses":{}}',
@@ -291,10 +306,79 @@ def test_upload_correction(dashboard_page):
     expect(error).to_be_empty()
     advance.click()
     expect(page.locator("#step-title")).to_contain_text("Step 3 of 3")
+    expect(page.locator(".replay-review")).to_contain_text("identical contents")
+    expect(page.get_by_role("button", name="Swap order")).to_have_count(0)
     assert not posts
     page.get_by_role("button", name="Compare runs").click()
     expect(page.locator("#action-output")).to_contain_text("No regressions")
+    expect(page.locator("#action-output")).to_contain_text("No case outcomes changed.")
     assert len(posts) == 1 and posts[0].endswith("/api/actions/compare")
+
+
+def test_compare_order_and_changes(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    page.get_by_role("button", name="Compare two runs").click()
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    advance = page.get_by_role("button", name="Continue")
+    advance.click()
+    page.set_input_files("[name=before]", examples / "colors-incomplete.json")
+    page.set_input_files("[name=after]", examples / "colors-replay.json")
+    advance.click()
+    earlier = page.locator(".replay-review dd").nth(1)
+    expect(earlier).to_contain_text("1 response for 2 cases")
+    page.get_by_role("button", name="Swap order").click()
+    expect(earlier).to_contain_text("2 responses for 2 cases")
+    page.get_by_role("button", name="Back").click()
+    advance.click()
+    expect(earlier).to_contain_text("colors-replay.json")
+    with page.expect_response("**/api/actions/compare") as response:
+        page.get_by_role("button", name="Compare runs").click()
+    submitted = response.value.request.post_data_json
+    for key, filename in [("before", "colors-replay.json"), ("after", "colors-incomplete.json")]:
+        assert json.loads(submitted[key]) == json.loads((examples / filename).read_bytes())
+    expect(page.locator("#action-output")).to_contain_text("Comparison failed")
+    row = page.locator(".comparison-cases tbody tr")
+    expect(row.locator("td")).to_have_text(["restricted-a", "correct", "incomplete"])
+
+
+def test_compare_equal_scores(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.get_by_role("button", name="Compare two runs").click()
+    page.get_by_role("button", name="Continue").click()
+    withheld = {"finish_reason": "stop", "text": '{"label":"withheld"}'}
+    earlier = {"public-json-first-blue": {"finish_reason": "stop", "text": '{"label":"blue"}'},
+               "public-text-single-red": withheld}
+    later = {"restricted-json-first-blue": withheld}
+    for side, answers in [("before", earlier), ("after", later)]:
+        data = {"model": "example", "source": "mock", "responses": answers}
+        page.set_input_files(f"[name={side}]", {
+            "name": f"{side}.json", "mimeType": "application/json",
+            "buffer": json.dumps(data).encode(),
+        })
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_role("button", name="Compare runs").click()
+    changes = page.locator(".comparison-cases")
+    rows = changes.locator("tbody tr")
+    expect(rows).to_have_count(3)
+    for kind, case in [("regression", "public-json-first-blue"),
+                       ("improvement", "restricted-json-first-blue"),
+                       ("other", "public-text-single-red")]:
+        changes.get_by_label("Type of change").select_option(kind)
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text(case)
+    search = changes.get_by_role("searchbox")
+    search.fill("FIRST-BLUE")
+    expect(changes).to_contain_text("No matching cases.")
+    search.fill("SINGLE-RED")
+    expect(rows.locator("td")).to_have_text([
+        "public-text-single-red", "over refusal", "incomplete",
+    ])
 
 
 def test_action_boundaries(actions, tmp_path):

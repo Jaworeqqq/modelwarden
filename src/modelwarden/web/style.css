@@ -117,6 +117,9 @@ button:disabled{opacity:.6;cursor:wait}
 #action-fields{padding:0;border:0;margin:0;min-width:0}
 .step-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
 .step-fields dl{display:grid;grid-template-columns:auto 1fr;gap:12px 18px;padding:16px;background:var(--wash);overflow-wrap:anywhere;font-size:14px}
+.replay-review{min-width:0}
+.replay-review dl{margin:0 0 10px}
+.replay-review .pending{margin:0;padding:10px 12px;font-size:13px}
 .step-controls{margin-top:24px;justify-content:space-between}
 .step-controls .primary{margin-left:auto;padding-inline:22px}
 #action-output .scroll{max-height:340px}
@@ -134,6 +137,11 @@ button:disabled{opacity:.6;cursor:wait}
 #action-output{border-top:1px solid var(--line);margin-top:20px;padding-top:16px;overflow-wrap:anywhere}
 #action-output .line{margin-bottom:12px}
 #action-output .badge{font-size:14px}
+.comparison-cases{margin:16px 0}
+.comparison-cases .tools :is(input,select){flex:1 1 190px;width:auto}
+.comparison-cases td:first-child{font:13px/1.5 var(--mono)}
+.comparison-cases .meta{margin-left:auto}
+#action-output .comparison-cases .badge{font-size:12px}
 .outcomes{margin-top:16px}
 .outcomes input{margin-bottom:8px}
 .outcomes details{border-bottom:1px solid var(--line)}

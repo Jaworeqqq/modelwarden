@@ -5,6 +5,11 @@ cadence.
 
 ## Unreleased
 
+- The dashboard previews both replays before comparison or policy review,
+  warns about identical contents and can swap their order. Comparison results
+  show searchable case changes, including changes at equal accuracy.
+- The upload step checks response objects, replay digest fields and case IDs
+  for custom JSON and JSONL datasets before submission.
 - The dashboard flags replay files for a different dataset or schema version
   at the upload step, keeping the other inputs in place for correction.
 - The evaluation wizard previews response counts before submission and warns
