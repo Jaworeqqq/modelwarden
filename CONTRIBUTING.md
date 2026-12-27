@@ -29,6 +29,8 @@ decisions, saved run filters, TOML profile import, editing, comparison,
 reset, download and reuse, and saved-versus-draft impact filters.
 Dataset editor tests check corrections, removal and undo, JSON and JSONL
 downloads through the core loader, and handoff to an unsaved evaluation.
+Mock replay tests cover both schema versions, incomplete and invalid responses,
+SDK scoring of downloaded JSON and the full dataset-to-report workflow.
 Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:

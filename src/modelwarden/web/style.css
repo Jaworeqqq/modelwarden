@@ -120,6 +120,12 @@ button:disabled{opacity:.6;cursor:wait}
 #step-title{font-size:18px;margin:0 0 20px}
 #action-fields{padding:0;border:0;margin:0;min-width:0}
 .step-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.mock-editor{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.mock-editor :is(.line,.mock-record,label:has([name=mockAnswer])){grid-column:1/-1;overflow-wrap:anywhere}
+.mock-editor .line .meta{margin-left:auto}
+.mock-record{padding:10px 14px;background:var(--wash);border-left:3px solid var(--teal)}
+.mock-record pre{white-space:pre-wrap;font:14px/1.5 var(--mono);margin:6px 0 0;max-height:130px;overflow:auto}
+@media(max-width:520px){.mock-editor{grid-template-columns:minmax(0,1fr);gap:10px}}
 .dataset-editor{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
 .dataset-editor .line,.dataset-editor label:has([name=caseId],textarea){grid-column:1/-1}
 .dataset-editor .line{padding-bottom:12px;border-bottom:1px solid var(--line)}

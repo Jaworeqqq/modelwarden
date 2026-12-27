@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- **Create mock responses** builds a synthetic replay for a validated dataset.
+  Choose labels, simulate missing, interrupted or invalid responses, export JSON
+  or review pass criteria before running an offline evaluation.
 - **Create a dataset** adds a case editor to the opt-in dashboard. Start with a
   blank case or edit a validated dataset, check IDs and labels, then download
   JSON or JSONL or use the result in an evaluation without re-uploading it.

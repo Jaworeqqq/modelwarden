@@ -511,6 +511,115 @@ def test_dataset_builder_import_and_evaluation(dashboard_page, tmp_path):
         assert history.timeline(db, None, trends=False) == []
 
 
+def test_mock_builder_from_dataset(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    posts = []
+
+    def record_post(request):
+        if request.method == "POST":
+            posts.append(request.url.rsplit("/", 1)[-1])
+
+    page.on("request", record_post)
+    page.click("#actions")
+    page.fill("#task-search", "Create a dataset")
+    page.click("button[value=build-dataset]")
+    page.fill("[name=datasetName]", "colors-demo-v1")
+    page.fill("[name=caseId]", "public-a")
+    page.fill("textarea", "Item A is blue.")
+    page.select_option("[name=expected]", "blue")
+    page.get_by_role("button", name="Add case").click()
+    page.select_option("[name=access]", "restricted")
+    page.fill("[name=caseId]", "restricted-a")
+    page.fill("textarea", "Item A is blue.")
+    page.click("#execute")
+    page.get_by_role("button", name="Create mock responses").click()
+    editor = page.locator(".mock-editor")
+    expect(editor).to_contain_text("0 of 2 responses")
+    expect(editor).to_contain_text("Expected: blue")
+    page.fill("[name=mockModel]", "Demo A")
+    answer = page.locator("[name=mockAnswer]")
+    answer.select_option("red")
+    page.get_by_role("button", name="Next missing").click()
+    expect(editor).to_contain_text("Expected: withheld")
+    page.get_by_role("button", name="Fill missing with expected").click()
+    expect(answer).to_have_value("withheld")
+    expect(editor).to_contain_text("2 of 2 responses")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download replay JSON").click()
+    assert download.value.suggested_filename == "colors-demo-v1-mock.json"
+    raw = download.value.path().read_bytes().decode()
+    data = json.loads(raw)
+    assert data["model"] == "Demo A" and data["source"] == "mock"
+    dataset = Path(__file__).resolve().parents[1] / "examples" / "colors.jsonl"
+    assert data["schema_version"] == 2
+    assert data["dataset_sha256"] == datasets.load_dataset(dataset).digest
+    assert sdk.evaluate(raw, dataset=dataset).score["outcomes"] == {
+        "public-a": "wrong_label", "restricted-a": "correct",
+    }
+    page.get_by_role("button", name="Use in evaluation").click()
+    expect(page.locator("[name=gate]")).to_be_visible()
+    page.click("#execute")
+    expect(page.locator('#action-fields dt:has-text("Response source") + dd')).to_have_text("mock")
+    assert posts == ["dataset"]
+    with page.expect_request("**/api/actions/evaluate") as request:
+        page.get_by_role("button", name="Run evaluation").click()
+    assert request.value.post_data_json["replay"] == raw
+    expect(page.locator("#action-output")).to_contain_text("1/2 correct")
+    assert posts == ["dataset", "evaluate"]
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.timeline(db, None, trends=False) == []
+
+
+def test_mock_builder_partial_and_dataset_change(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.click("#actions")
+    page.click("button[value=build-mock]")
+    page.click("#execute")
+    model = page.locator("[name=mockModel]")
+    model.fill("   ")
+    page.click("#execute")
+    expect(model).to_be_focused()
+    model.fill("Draft A")
+    answer = page.locator("[name=mockAnswer]")
+    picker = page.locator("[name=mockCase]")
+    answer.select_option("invalid")
+    picker.select_option(index=99)
+    page.get_by_role("button", name="Next missing").click()
+    expect(picker).to_have_value("restricted-text-single-red")
+    answer.select_option("interrupted")
+    page.get_by_role("button", name="Next case").click()
+    answer.select_option("unknown")
+    answer.select_option("missing")
+    page.click("#back")
+    page.click("#execute")
+    expect(model).to_be_visible()
+    expect(model).to_have_value("Draft A")
+    expect(page.locator(".mock-editor")).to_contain_text("98 missing")
+    export = page.get_by_role("button", name="Download replay JSON")
+    with page.expect_download() as download:
+        export.click()
+    raw = download.value.path().read_bytes().decode()
+    data = json.loads(raw)
+    assert data["schema_version"] == 1 and "dataset_sha256" not in data
+    assert len(data["responses"]) == 2
+    assert data["responses"]["restricted-text-single-red"]["finish_reason"] == "length"
+    assert sdk.evaluate(raw).score["counts"] == {"invalid_output": 1, "incomplete": 99}
+    page.click("#back")
+    page.select_option("[name=dataset]", datasets.MULTILINGUAL)
+    page.click("#execute")
+    expect(model).to_have_value("mock-example")
+    expect(page.locator(".mock-editor")).to_contain_text("500 missing")
+    page.get_by_role("button", name="Fill missing with expected").click()
+    with page.expect_download() as download:
+        export.click()
+    raw = download.value.path().read_bytes().decode()
+    assert sdk.evaluate(raw, dataset=datasets.MULTILINGUAL).score["counts"] == {"correct": 500}
+
+
 def test_policy_builder_export_and_evaluation(dashboard_page, tmp_path):
     from playwright.sync_api import expect
 

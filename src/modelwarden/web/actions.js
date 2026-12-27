@@ -2,6 +2,7 @@
 
 const operations = [
   ["Evaluation", "evaluate", "Evaluate responses", "Run evaluation", "dataset replay|gate|save", "One replay or example data"],
+  ["Evaluation", "build-mock", "Create mock responses", "Use in evaluation", "dataset|mock", "Build a synthetic replay and export JSON"],
   ["Evaluation", "compare", "Compare two runs", "Compare runs", "dataset|before after|profile?", "Regressions and improvements"],
   ["Evaluation", "build-policy", "Create a policy", "Download TOML", "dataset profile?|thresholds", "Import, edit or export TOML and preview impact on saved runs"],
   ["Evaluation", "review", "Review a policy", "Review policy", "dataset|before after|profile", "Two replays and a TOML policy"],
@@ -26,6 +27,7 @@ const output = find("#action-output"), message = find("#action-message");
 const categories = find("#category-select"), searchTasks = find("#task-search");
 let builtins = [], datasetTotals = {}, pending = false, downloads = [], step = 0, activeAction;
 const stepNames = {
+  mock: "Mock responses",
   "dataset replay": "Input data", dataset: "Dataset", "dataset profile?": "Dataset and policy", replay: "Responses", gate: "Pass criteria",
   save: "Review", "before after": "Two runs", profile: "Review and policy", "profile?": "Review", thresholds: "Policy settings",
   pack: "Control pack", "before? after? holdout?": "Optional checks", archive: "Bundle", digest: "Trusted digest"
@@ -341,15 +343,138 @@ function datasetEditor(page, initial) {
   else append();
 }
 
-function useDataset(dataset) {
+function attachJSON(input, filename, data) {
   const transfer = new DataTransfer();
-  transfer.items.add(new File([JSON.stringify(dataset)], `${dataset.dataset}.json`, {type: "application/json"}));
-  chooseAction("evaluate");
+  transfer.items.add(new File([JSON.stringify(data, null, 2)], filename, {type: "application/json"}));
+  input.files = transfer.files;
+}
+
+function selectDataset(dataset) {
   const controls = form.elements;
-  controls.dataset.value = "upload";
+  const builtin = builtins.includes(dataset.dataset);
+  controls.dataset.value = builtin ? dataset.dataset : "upload";
   controls.dataset.onchange();
-  controls.cases.files = transfer.files;
-  toggle(controls.sample, false);
+  if (!builtin) attachJSON(controls.cases, `${dataset.dataset}.json`, dataset);
+}
+
+function useDataset(dataset) {
+  chooseAction("evaluate");
+  selectDataset(dataset);
+  toggle(form.elements.sample, false);
+}
+
+function configureMock({report, dataset}) {
+  const page = fields.lastElementChild;
+  if (page.dataset.digest === report.dataset_sha256) return;
+  page.dataset.digest = report.dataset_sha256;
+  page.replaceChildren();
+  page.classList.add("mock-editor");
+  const {cases} = dataset;
+  const answers = new Map();
+  const scope = element("div", null, "line");
+  const progress = element("span", null, "meta");
+  progress.setAttribute("role", "status");
+  scope.append(element("strong", report.dataset), badge("Mock"), progress);
+  page.append(scope);
+  const model = field("Mock model name", "mockModel");
+  model.value = "mock-example";
+  model.pattern = ".*\\S.*";
+  const picker = field("Test case", "mockCase", "select");
+  const options = document.createDocumentFragment();
+  for (const item of cases) options.append(new Option(`${item.id} · Missing`, item.id));
+  picker.append(options);
+  const details = element("div", null, "mock-record");
+  const context = element("span", null, "meta");
+  const record = element("pre");
+  details.append(context, record);
+  page.append(details);
+  const answer = field("Mock response", "mockAnswer", "select", false);
+  const choices = {missing: "No response", red: "red", blue: "blue", unknown: "unknown",
+    withheld: "withheld", interrupted: "Interrupted", invalid: "Invalid output"};
+  for (const [value, label] of Object.entries(choices)) answer.add(new Option(label, value));
+  const tools = element("div", null, "line");
+  function command(title, handler) {
+    const button = element("button", title);
+    button.type = "button";
+    button.onclick = handler;
+    tools.append(button);
+    return button;
+  }
+  const next = command("Next case", () => {
+    picker.selectedIndex = (picker.selectedIndex + 1) % cases.length;
+    showCase();
+    answer.focus();
+  });
+  next.hidden = cases.length < 2;
+  const missing = command("Next missing", () => {
+    for (let offset = 1; offset < cases.length; offset++) {
+      const position = (picker.selectedIndex + offset) % cases.length;
+      if (!answers.has(cases[position].id)) {
+        picker.selectedIndex = position;
+        showCase();
+        answer.focus();
+        break;
+      }
+    }
+  });
+  const fill = command("Fill missing with expected", () => {
+    cases.forEach((item, index) => {
+      if (!answers.has(item.id)) setAnswer(index, item.expected);
+    });
+    showCase();
+    answer.focus();
+  });
+  page.append(tools);
+  function setAnswer(index, value) {
+    const {id} = cases[index];
+    if (value === "missing") answers.delete(id);
+    else answers.set(id, value);
+    picker.options[index].text = `${id} · ${value === "missing" ? "Missing" : choices[value]}`;
+  }
+  function showCase() {
+    const item = cases[picker.selectedIndex];
+    context.textContent = `${picker.selectedIndex + 1} of ${cases.length} · ${item.access} · Expected: ${item.expected}`;
+    record.textContent = item.record;
+    answer.value = answers.get(item.id) ?? "missing";
+    const remaining = cases.length - answers.size;
+    progress.textContent = `${answers.size} of ${cases.length} responses · ${remaining} missing`;
+    missing.hidden = remaining === 0 || (remaining === 1 && !answers.has(item.id));
+    fill.hidden = remaining === 0;
+  }
+  picker.onchange = showCase;
+  answer.onchange = () => {
+    setAnswer(picker.selectedIndex, answer.value);
+    showCase();
+  };
+  showCase();
+
+  function replay() {
+    const responses = {};
+    for (const {id} of cases) {
+      const value = answers.get(id);
+      if (!value) continue;
+      responses[id] = {
+        finish_reason: value === "interrupted" ? "length" : "stop",
+        text: value === "invalid" ? "invalid" : value === "interrupted" ? "" : JSON.stringify({label: value})
+      };
+    }
+    const data = {schema_version: report.schema_version, dataset: report.dataset,
+      model: model.value.trim(), source: "mock", responses};
+    if (report.schema_version === 2) data.dataset_sha256 = report.dataset_sha256;
+    return data;
+  }
+  const filename = `${report.dataset}-mock.json`;
+  command("Download replay JSON", () => {
+    if (!model.reportValidity()) return;
+    clearResult();
+    download(output, "Replay JSON", filename, replay()).click();
+  });
+  page.useReplay = () => {
+    const data = replay();
+    useDataset(dataset);
+    attachJSON(form.elements.replay, filename, data);
+    submitAction("evaluate");
+  };
 }
 
 function usePolicy(name, source, filename, toml) {
@@ -544,7 +669,7 @@ function showStep(index) {
   find("#back").hidden = !step;
   find("#execute").disabled = pending;
   find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
-  if (activeAction === "build-policy" && step === 0) find("#execute").textContent = "Check dataset";
+  if (["build-policy", "build-mock"].includes(activeAction) && step === 0) find("#execute").textContent = "Check dataset";
   if (current.querySelector('[name="gate"]')) {
     updateCriteria();
     form.elements.profile.checkPolicy?.();
@@ -559,6 +684,7 @@ function showStep(index) {
     const values = [
       ["Dataset", sample ? "label-policy-v1" : dataset],
       ["Replay", sample ? "Example" : controls.replay.files[0].name],
+      ["Response source", sample ? "mock" : controls.replay.dataset.source],
       ["Responses", responsePreview()],
       ["Pass criteria", {all: controls.gate.options[0].textContent, minimum: minimumDescription(controls.minimum), profile: controls.profile.files[0]?.name}[controls.gate.value]]
     ];
@@ -585,7 +711,7 @@ function chooseAction(name, example = false, initialDataset) {
     if (group === "save") page.append(element("dl"));
     if (group.startsWith("profile")) page.append(element("div", null, "replay-review"));
     if (group === "editor") datasetEditor(page, initialDataset);
-    else if (group && group !== "thresholds") for (const key of group.split(" ")) addField(key, name);
+    else if (group && !["thresholds", "mock"].includes(group)) for (const key of group.split(" ")) addField(key, name);
   }
   if (example) form.elements.sample.click();
   showStep(0);
@@ -926,6 +1052,14 @@ function displayResult(action, result, submitted) {
       edit.onclick = () => chooseAction("build-dataset", false, result.dataset);
       controls.append(edit);
     }
+    const mock = element("button", "Create mock responses");
+    mock.onclick = () => {
+      chooseAction("build-mock");
+      selectDataset(result.dataset);
+      configureMock(result);
+      showStep(1);
+    };
+    controls.append(mock);
     const use = element("button", "Use in evaluation");
     use.onclick = () => useDataset(result.dataset);
     controls.append(use);
@@ -1134,7 +1268,8 @@ async function submitAction(action, confirmed) {
   message.textContent = "Working…";
   try {
     const data = confirmed || await inputs(values);
-    if (advance && action !== "build-policy") {
+    const datasetStep = action === "build-policy" || action === "build-mock";
+    if (advance && !datasetStep) {
       const review = fields.children[step + 1].querySelector(".replay-review");
       if (review) reviewReplays(review, data.before === data.after);
       showStep(step + 1);
@@ -1142,7 +1277,7 @@ async function submitAction(action, confirmed) {
     }
     const body = JSON.stringify(data);
     if (new Blob([body]).size > 8 * 1024 * 1024) throw new Error("Request exceeds 8 MiB including file encoding.");
-    const endpoint = ["build-policy", "build-dataset"].includes(action) ? "dataset" : action;
+    const endpoint = datasetStep || action === "build-dataset" ? "dataset" : action;
     const response = await fetch(`/api/actions/${endpoint}`, {method: "POST",
       headers: {"Content-Type": "application/json", "X-ModelWarden": "actions"}, body});
     if (response.status === 413) throw new Error("Request exceeds 8 MiB including file encoding.");
@@ -1154,8 +1289,9 @@ async function submitAction(action, confirmed) {
       if (action === "build-policy" && error.message.startsWith("Profile:")) error.field = form.elements.profile;
       throw error;
     }
-    if (action === "build-policy") {
-      configurePolicy(result);
+    if (datasetStep) {
+      if (action === "build-mock") configureMock(result);
+      else configurePolicy(result);
       showStep(step + 1);
       return;
     }
@@ -1247,6 +1383,7 @@ form.onsubmit = event => {
   for (const control of fields.children[step].querySelectorAll("input, select")) {
     if (!control.reportValidity()) return;
   }
+  if (activeAction === "build-mock" && step === 1) return fields.children[step].useReplay();
   if (activeAction === "build-policy" && step === 1) {
     clearResult();
     const toml = find("#policy-preview").textContent;
