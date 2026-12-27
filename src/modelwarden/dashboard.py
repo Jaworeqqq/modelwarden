@@ -33,6 +33,10 @@ def server(path: Path, port: int, *, actions: bool = False) -> ThreadingHTTPServ
     path = path.resolve()
     with history.database(path, create=actions):
         pass
+    if actions:
+        from modelwarden.core import datasets
+
+        totals = {name: len(datasets.builtin(name).cases) for name in datasets.BUILTINS}
     busy = Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -129,9 +133,7 @@ def server(path: Path, port: int, *, actions: bool = False) -> ThreadingHTTPServ
                         pins = dict(db.execute("SELECT name, run_id FROM baselines ORDER BY name"))
                         data = {"runs": history.timeline(db, None, trends=False), "baselines": pins}
                         if actions:
-                            from modelwarden.core import datasets
-
-                            data["datasets"] = list(datasets.BUILTINS)
+                            data.update(datasets=list(totals), dataset_totals=totals)
                     else:
                         run = history.get(db, query["id"][0])
                         before = history.get(db, query["before"][0]) if "before" in query else None

@@ -271,10 +271,10 @@ async function refresh(preferredId) {
     find("#start").hidden = !data.datasets || !!runs.length;
     if (data.datasets) {
       find(".mode").textContent = "Local · Actions enabled";
-      find("#actions").onclick = () => openActions(data.datasets);
-      find("#new-evaluation").onclick = () => openActions(data.datasets, "evaluate");
+      find("#actions").onclick = () => openActions(data);
+      find("#new-evaluation").onclick = () => openActions(data, "evaluate");
       for (const button of document.querySelectorAll("[data-start]")) {
-        button.onclick = () => openActions(data.datasets, button.dataset.start);
+        button.onclick = () => openActions(data, button.dataset.start);
       }
     }
     find("main").hidden = !runs.length;

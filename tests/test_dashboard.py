@@ -56,7 +56,7 @@ def test_read_only_dashboard(tmp_path):
             assert b"#metrics" in request("/style.css")
             assert b"/api/runs" in request("/app.js")
             listing = json.loads(request("/api/runs"))
-            assert len(listing["runs"]) == 5 and "datasets" not in listing
+            assert len(listing["runs"]) == 5 and set(listing) == {"runs", "baselines"}
             selection = f"?id={second}&before={first}"
             result = json.loads(request("/api/run" + selection))
             assert result["changes"]["regressions"] == ["public-text-single-red"]
@@ -152,6 +152,56 @@ def test_first_evaluation(dashboard_page, tmp_path):
     expect(page.locator("#runs button")).to_have_count(1)
     page.get_by_role("button", name="New evaluation").click()
     expect(page.locator("[name=replay]")).to_be_visible()
+
+
+def test_minimum_tracks_dataset(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.get_by_role("button", name="Try an example").click()
+    advance = page.get_by_role("button", name="Continue")
+    back = page.get_by_role("button", name="Back")
+    advance.click()
+    page.select_option("[name=gate]", "minimum")
+    minimum = page.locator("[name=minimum]")
+    hint = page.locator("#minimum-hint")
+    expect(minimum).to_have_attribute("max", "100")
+    minimum.fill("80")
+    expect(hint).to_contain_text("80 of 100")
+    back.click()
+    page.uncheck("[name=sample]")
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    page.set_input_files("[name=replay]", examples / "colors-replay.json")
+    page.select_option("[name=dataset]", "multilingual-label-v1")
+    advance.click()
+    expect(minimum).to_have_attribute("max", "500")
+    back.click()
+    page.select_option("[name=dataset]", "upload")
+    cases = page.locator("[name=cases]")
+    cases.set_input_files({"name": "small.json", "mimeType": "application/json",
+                           "buffer": b'{"dataset":"small","cases":[{}, {}, {}]}'})
+    advance.click()
+    expect(minimum).to_have_attribute("max", "3")
+    back.click()
+    raw = (examples / "colors.jsonl").read_bytes()
+    cases.set_input_files({"name": "colors.jsonl", "mimeType": "application/jsonl",
+                           "buffer": b"\r\n" + raw + b"\n\n"})
+    advance.click()
+    expect(minimum).to_have_attribute("max", "2")
+    expect(minimum).to_have_value("80")
+    expect(hint).to_contain_text("0 to 2")
+    advance.click()
+    expect(minimum).to_be_focused()
+    minimum.fill("0")
+    expect(hint).to_contain_text("A score of zero passes")
+    advance.click()
+    expect(page.locator("#action-fields dl")).to_contain_text("A score of zero passes")
+    back.click()
+    minimum.fill("1")
+    advance.click()
+    expect(page.locator("#action-fields dl")).to_contain_text("1 of 2 correct (50%)")
+    page.get_by_role("button", name="Run evaluation").click()
+    expect(page.locator("#action-output")).to_contain_text("2/2 correct")
 
 
 def test_upload_correction(dashboard_page):
@@ -255,8 +305,18 @@ def test_action_history_and_evidence(actions, tmp_path):
     assert b"private-marker" not in (tmp_path / "actions.db").read_bytes()
 
 
-def test_action_reports(actions):
+def test_action_reports(actions, action_server):
     examples = Path(__file__).resolve().parents[1] / "examples"
+    client = HTTPConnection(*action_server.server_address, timeout=5)
+    try:
+        client.request("GET", "/api/runs")
+        listing = json.loads(client.getresponse().read())
+    finally:
+        client.close()
+    assert listing["dataset_totals"] == {
+        name: actions("dataset", {"dataset": name})["report"]["total"]
+        for name in listing["datasets"]
+    }
     doctor = actions("doctor", {})["report"]
     rules = actions("rules", {})["report"]["rules"]
     assert doctor["ok"] and doctor["registry"]["rules"] == len(rules)

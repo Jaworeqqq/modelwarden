@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- The evaluation wizard checks the minimum correct count against the selected
+  dataset, shows the equivalent percentage and warns when zero would pass.
 - The dashboard now identifies malformed input files at the relevant step,
   focuses the affected field and preserves the other selections.
 - Added first-run shortcuts, searchable case IDs grouped by outcome and a

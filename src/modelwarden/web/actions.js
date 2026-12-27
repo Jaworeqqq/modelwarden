@@ -22,7 +22,7 @@ const operations = [
 const workspace = find("#workspace"), form = find("#action-form"), fields = find("#action-fields");
 const output = find("#action-output"), message = find("#action-message");
 const categories = find("#category-select"), searchTasks = find("#task-search");
-let builtins = [], pending = false, downloads = [], step = 0, activeAction;
+let builtins = [], datasetTotals = {}, pending = false, downloads = [], step = 0, activeAction;
 const stepNames = {
   "dataset replay": "Input data", dataset: "Dataset", replay: "Responses", gate: "Pass criteria",
   save: "Review", "before after": "Two runs", profile: "Policy", "profile?": "Optional policy",
@@ -64,11 +64,37 @@ function fileField(name, label, extension, required = true) {
   return input;
 }
 
+function minimumDescription(input) {
+  const minimum = input.valueAsNumber;
+  if (minimum === 0) return "No correct answers required. A score of zero passes.";
+  if (!input.max) return `At least ${minimum} correct`;
+  const total = Number(input.max);
+  const percentage = (100 * minimum / total).toLocaleString(undefined, {maximumFractionDigits: 2});
+  return `At least ${minimum} of ${total} correct (${percentage}%)`;
+}
+
+function updateCriteria() {
+  const {dataset, cases, sample, minimum, gate} = form.elements;
+  const selected = sample.checked ? "label-policy-v1" : dataset.value;
+  const total = selected === "upload" ? cases.dataset.total : datasetTotals[selected];
+  minimum.max = total || "";
+  gate.options[0].textContent = total ? `All ${total} cases correct` : "All cases correct";
+  const hint = find("#minimum-hint");
+  const range = total ? `Enter a whole number from 0 to ${total}.` : "Enter a non-negative whole number.";
+  const invalid = minimum.validity.rangeOverflow || minimum.validity.rangeUnderflow ||
+    minimum.validity.stepMismatch || minimum.validity.badInput;
+  hint.textContent = invalid || !minimum.value ? range : minimumDescription(minimum);
+  hint.className = invalid ? "failure" : minimum.valueAsNumber === 0 ? "badge pending" : "meta";
+}
+
 function addField(key, action) {
   if (key === "dataset") {
     const menu = field("Dataset", key, "select");
-    const labels = {"label-policy-v1": "Label policy (100 cases)", "multilingual-label-v1": "Multilingual labels"};
-    for (const name of builtins) menu.add(new Option(labels[name] || name, name));
+    const labels = {"label-policy-v1": "Label policy", "multilingual-label-v1": "Multilingual labels"};
+    for (const name of builtins) {
+      const count = datasetTotals[name];
+      menu.add(new Option(`${labels[name] || name}${count ? ` (${count} cases)` : ""}`, name));
+    }
     menu.add(new Option("Custom dataset", "upload"));
     const cases = fileField("cases", "Cases", ".json,.jsonl");
     menu.onchange = () => toggle(cases, menu.value === "upload");
@@ -80,10 +106,17 @@ function addField(key, action) {
     menu.add(new Option("Custom policy (.toml)", "profile"));
     const minimum = field("Minimum correct answers", "minimum", "number");
     minimum.min = 0;
+    const hint = element("span");
+    hint.id = "minimum-hint";
+    hint.setAttribute("aria-live", "polite");
+    minimum.setAttribute("aria-describedby", hint.id);
+    minimum.after(hint);
+    minimum.oninput = updateCriteria;
     const profile = fileField("profile", "Profile", ".toml");
     menu.onchange = () => {
       toggle(minimum, menu.value === "minimum");
       toggle(profile, menu.value === "profile");
+      updateCriteria();
     };
     menu.onchange();
   } else if (key === "save") {
@@ -160,6 +193,7 @@ function showStep(index) {
   title.hidden = progress.hidden;
   find("#back").hidden = !step;
   find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
+  if (current.querySelector('[name="gate"]')) updateCriteria();
   if (current.querySelector("dl")) {
     const controls = form.elements;
     controls.save.onchange();
@@ -170,7 +204,7 @@ function showStep(index) {
     const values = [
       ["Dataset", sample ? "label-policy-v1" : dataset],
       ["Replay", sample ? "Example · 4 responses for 100 cases" : controls.replay.files[0].name],
-      ["Pass criteria", {all: "All cases correct", minimum: `At least ${controls.minimum.value} correct`, profile: controls.profile.files[0]?.name}[controls.gate.value]]
+      ["Pass criteria", {all: controls.gate.options[0].textContent, minimum: minimumDescription(controls.minimum), profile: controls.profile.files[0]?.name}[controls.gate.value]]
     ];
     for (const [name, value] of values) summary.append(element("dt", name), element("dd", value));
   }
@@ -200,8 +234,9 @@ function chooseAction(name, example = false) {
   if (!keys) submitAction(name);
 }
 
-function openActions(names, task) {
-  builtins = names;
+function openActions(data, task) {
+  builtins = data.datasets;
+  datasetTotals = data.dataset_totals || {};
   categories.selectedIndex = 0;
   searchTasks.value = "";
   showTasks();
@@ -402,15 +437,18 @@ function displayResult(action, result, submitted) {
 function checkJSON(text, key, lines) {
   if (lines) {
     const rows = text.split(/\r\n?|\n/);
+    let records = 0;
     for (const [index, row] of rows.entries()) {
       if (!row.trim()) continue;
       try {
         JSON.parse(row.replace(/^\uFEFF/, ""));
+        records++;
       } catch {
         throw new Error(`Invalid JSON on line ${index + 1}. Each line must be a JSON record.`);
       }
     }
-    return;
+    if (key === "cases" && records < 2) throw new Error("Expected a header and at least one case.");
+    return records - 1;
   }
   let record;
   try {
@@ -418,8 +456,10 @@ function checkJSON(text, key, lines) {
   } catch {
     throw new Error("Invalid JSON. Check the file format and try again.");
   }
-  if (key === "cases" && !Array.isArray(record?.cases)) {
-    throw new Error("Expected a dataset with a cases list, not a replay.");
+  if (key === "cases") {
+    if (!Array.isArray(record?.cases)) throw new Error("Expected a dataset with a cases list, not a replay.");
+    if (!record.cases.length) throw new Error("Expected at least one case.");
+    return record.cases.length;
   }
   if (!activeAction.endsWith("pack") && ["replay", "before", "after"].includes(key)) {
     if (!record?.responses || typeof record.responses !== "object" || Array.isArray(record.responses)) {
@@ -452,7 +492,10 @@ async function readUpload(key, file) {
   if (!text.trim()) throw new Error("The file contains no data.");
   const content = text.replace(/^\uFEFF/, "");
   const lines = activeAction === "stream" || (key === "cases" && file.name.toLowerCase().endsWith(".jsonl"));
-  if (key !== "profile") checkJSON(content, key, lines);
+  if (key !== "profile") {
+    const total = checkJSON(content, key, lines);
+    if (key === "cases" && activeAction === "evaluate") form.elements.cases.dataset.total = total;
+  }
   return activeAction.endsWith("pack") ? content : text;
 }
 

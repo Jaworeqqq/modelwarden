@@ -412,8 +412,11 @@ calls a model.
 
 1. **Input data:** keep the example selected and choose **Continue**. For your
   own data, choose **Evaluate responses** instead and select a dataset and replay.
-2. **Pass criteria:** keep **All cases correct** or choose a minimum number of
-  correct answers or a TOML policy. Select **Continue**.
+2. **Pass criteria:** require every case to be correct, choose a minimum number
+  of correct answers or use a TOML policy. The minimum is a whole number from
+  zero to the full dataset size, including cases with missing responses. For
+  example, 1 of 2 is 50%. **A minimum of zero passes even with no correct
+  answers.** Select **Continue**.
 3. **Review:** check the inputs and criteria. **Back** keeps selected files.
   Choose **Run evaluation** for a transient result. To keep a score, select
   **Save score to history** and then **Run and save**.
