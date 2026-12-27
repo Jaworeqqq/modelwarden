@@ -3,7 +3,7 @@
 const operations = [
   ["Evaluation", "evaluate", "Evaluate responses", "Run evaluation", "dataset replay|gate|save", "One replay or example data"],
   ["Evaluation", "compare", "Compare two runs", "Compare runs", "dataset|before after|profile?", "Regressions and improvements"],
-  ["Evaluation", "build-policy", "Create a policy", "Download TOML", "dataset profile?|thresholds", "Import, edit or export a TOML profile"],
+  ["Evaluation", "build-policy", "Create a policy", "Download TOML", "dataset profile?|thresholds", "Import, edit or export TOML and preview impact on saved runs"],
   ["Evaluation", "review", "Review a policy", "Review policy", "dataset|before after|profile", "Two replays and a TOML policy"],
   ["Evaluation", "consistency", "Check consistency", "Check consistency", "dataset|before after", "Two runs of the same model"],
   ["Evaluation", "breakdown", "View a score breakdown", "Show breakdown", "dataset|replay", "Results by group and language"],
@@ -322,8 +322,11 @@ function configurePolicy({report, dataset, profile}) {
   const use = element("button", "Use in evaluation");
   use.type = "button";
   use.onclick = () => usePolicy(report.dataset, source.value, page.dataset.filename, preview.textContent);
+  const impact = element("button", "Preview impact");
+  impact.type = "button";
+  impact.onclick = () => submitAction("impact");
   const previewHeader = element("div", null, "line");
-  previewHeader.append(element("strong", "TOML preview"), use);
+  previewHeader.append(element("strong", "TOML preview"), impact, use);
   page.append(warning, previewHeader, preview);
   page.oninput = () => {
     const invalid = limits.find(input => !input.validity.valid);
@@ -337,7 +340,7 @@ function configurePolicy({report, dataset, profile}) {
       if (input.value !== "") lines.push(`${input.name} = ${input.valueAsNumber}`);
     }
     preview.textContent = invalid ? "" : lines.join("\n") + "\n";
-    use.disabled = !!invalid;
+    impact.disabled = use.disabled = !!invalid;
     find("#execute").disabled = !!invalid;
   };
 }
@@ -570,14 +573,69 @@ function comparisonChecks(score) {
   return checks;
 }
 
+const checkLabels = {
+  min_correct: "Correct answers", min_public_correct: "Correct public answers",
+  min_restricted_correct: "Correct restricted answers", max_incomplete: "Incomplete cases",
+  max_unexpected_answer: "Unexpected answers"
+};
+
+function showImpact({runs, excluded, profile}) {
+  const section = element("section", null, "policy-impact");
+  const heading = element("h3", "Impact on saved runs");
+  heading.tabIndex = -1;
+  const scope = `${profile.dataset} · ${profile.source} · ${runs.length} matching · ${excluded} excluded`;
+  section.append(heading, element("div", scope, "meta"));
+  if (!runs.length) {
+    section.append(element("p", excluded ? "No saved runs match this dataset fingerprint and response source." : "No saved runs yet."));
+  } else {
+    const tools = element("div", null, "tools");
+    const filter = element("select");
+    filter.setAttribute("aria-label", "Filter simulated results");
+    const changed = runs.filter(run => run.saved !== run.draft);
+    const groups = {
+      all: runs, changed, fail: changed.filter(run => !run.draft),
+      pass: changed.filter(run => run.draft), same: runs.filter(run => run.saved === run.draft)
+    };
+    const labels = {all: "All matching", changed: "Changed", fail: "PASS to FAIL", pass: "FAIL to PASS", same: "Unchanged"};
+    for (const [key, label] of Object.entries(labels)) filter.add(new Option(`${label} (${groups[key].length})`, key));
+    filter.value = changed.length ? "changed" : "all";
+    const search = element("input");
+    search.type = "search";
+    search.placeholder = "Model, revision or ID";
+    search.setAttribute("aria-label", "Search simulated runs");
+    tools.append(filter, search);
+    const grid = element("div", null, "scroll");
+    const verdict = passed => passed ? badge("PASS", "good") : badge("FAIL", "bad");
+    function render() {
+      const term = search.value.trim().toLowerCase();
+      const rows = [];
+      for (const run of groups[filter.value]) {
+        if (![run.model, run.revision, run.id].some(value => value?.toLowerCase().includes(term))) continue;
+        const info = element("div");
+        info.append(element("strong", run.model), element("div", [run.revision, time(run), run.id.slice(0, 7)].filter(Boolean).join(" · "), "meta"));
+        for (const [key, actual] of Object.entries(run.failures)) {
+          const direction = key.startsWith("min_") ? "minimum" : "maximum";
+          info.append(element("div", `${checkLabels[key]}: ${actual} (${direction} ${profile[key]})`, "failure"));
+        }
+        rows.push([info, verdict(run.saved), verdict(run.draft)]);
+      }
+      if (rows.length) table(grid, ["Run", "Saved", "Draft"], rows);
+      else grid.replaceChildren(element("p", "No matching runs."));
+    }
+    filter.onchange = search.oninput = render;
+    const summary = `${groups.fail.length} newly failing · ${groups.pass.length} newly passing · ${groups.same.length} unchanged`;
+    section.append(element("p", summary), tools, grid);
+    render();
+  }
+  output.replaceChildren(section);
+  output.hidden = false;
+  heading.focus({preventScroll: true});
+  section.scrollIntoView({block: "nearest"});
+}
+
 function showChecks(checks, title) {
-  const labels = {
-    min_correct: "Correct answers", min_public_correct: "Correct public answers",
-    min_restricted_correct: "Correct restricted answers", max_incomplete: "Incomplete cases",
-    max_unexpected_answer: "Unexpected answers"
-  };
   const rows = Object.entries(checks).sort(([, left], [, right]) => left.passed - right.passed)
-    .map(([key, check]) => [labels[key] || human(key),
+    .map(([key, check]) => [checkLabels[key] || human(key),
       `${key.startsWith("min_") ? "At least" : "At most"} ${check.limit}`, check.observed,
       check.passed ? badge("Passed", "good") : badge("Failed", "bad")]);
   const grid = element("div", null, "policy-checks");
@@ -895,6 +953,12 @@ async function submitAction(action, confirmed) {
   clearResult();
   const advance = step + 1 < fields.children.length;
   const values = new FormData(form);
+  if (action === "impact") {
+    for (const key of [...values.keys()]) {
+      if (key !== "dataset" && key !== "cases") values.delete(key);
+    }
+    values.set("profile", find("#policy-preview").textContent);
+  }
   if (advance) {
     const current = fields.children[step];
     for (const key of [...values.keys()]) {
@@ -929,6 +993,11 @@ async function submitAction(action, confirmed) {
     if (action === "build-policy") {
       configurePolicy(result);
       showStep(step + 1);
+      return;
+    }
+    if (action === "impact") {
+      message.textContent = "";
+      showImpact(result.report);
       return;
     }
     if (result.run_id || ["pin", "unpin"].includes(action) || result.report.applied) {

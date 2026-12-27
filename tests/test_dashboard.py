@@ -532,6 +532,105 @@ def test_policy_builder_edit(dashboard_page):
     expect(restore).to_have_count(0)
 
 
+@pytest.fixture
+def impact_data(actions):
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    dataset = {"dataset": "jsonl", "cases": (examples / "colors.jsonl").read_text()}
+    profile = (examples / "colors-review.toml").read_text()
+    partial = json.loads((examples / "colors-incomplete.json").read_text())
+    for revision, replay, criteria in [
+        ("strict", partial, {"minimum": 2}),
+        ("permissive", {**partial, "responses": {}}, {"minimum": 0}),
+        ("same", partial, {"profile": profile}),
+        ("different-source", {**partial, "source": "recorded"}, {"minimum": 1}),
+    ]:
+        actions("evaluate", {**dataset, **criteria, "save": True, "revision": revision,
+                             "replay": json.dumps(replay)})
+    return {**dataset, "profile": profile}
+
+
+def test_policy_impact(actions, impact_data, tmp_path, monkeypatch):
+    other = {"dataset": "jsonl", "cases": impact_data["cases"].replace("Item A", "Item B")}
+    assert other["cases"] != impact_data["cases"]
+    digest = actions("dataset", other)["report"]["dataset_sha256"]
+    replay = {"schema_version": 2, "dataset": "colors-demo-v1", "dataset_sha256": digest,
+              "model": "other", "source": "mock", "responses": {}}
+    actions("evaluate", {**other, "replay": json.dumps(replay), "save": True})
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+
+    def unexpected_evaluation(*args, **kwargs):
+        pytest.fail("Simulation must use stored scores, not evaluate replays")
+
+    monkeypatch.setattr("modelwarden.core.evaluation.evaluate", unexpected_evaluation)
+    report = actions("impact", impact_data)["report"]
+    assert report["excluded"] == 2
+    assert report["profile"] == tomllib.loads(impact_data["profile"])
+    assert [(run["revision"], run["saved"], run["draft"]) for run in report["runs"]] == [
+        ("same", True, True), ("permissive", True, False), ("strict", False, True),
+    ]
+    assert report["runs"][1]["failures"] == {
+        "min_correct": 0, "max_incomplete": 2, "min_public_correct": 0,
+    }
+    assert all("score" not in run and "outcomes" not in run for run in report["runs"])
+    for invalid in ({"save": True}, {"replay": "{}"}, {"profile": ""}, {"dataset": str(db)}):
+        actions("impact", {**impact_data, **invalid}, 400)
+    assert db.read_bytes() == original
+
+
+def test_policy_builder_impact(dashboard_page, impact_data):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    page.click("#actions")
+    page.locator("#action-list button").filter(has_text="Create a policy").click()
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    page.set_input_files("[name=profile]", examples / "colors-review.toml")
+    page.click("#execute")
+    button = page.get_by_role("button", name="Preview impact")
+    button.click()
+    impact = page.locator(".policy-impact")
+    expect(impact).to_contain_text("3 matching")
+    expect(impact).to_contain_text("1 excluded")
+    expect(impact).to_contain_text("1 newly failing")
+    expect(impact).to_contain_text("1 newly passing")
+    rows = impact.locator("tbody tr")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("Incomplete cases: 2 (maximum 1)")
+    assert rows.first.locator("td").all_text_contents()[1:] == ["PASS", "FAIL"]
+    filter_runs = page.get_by_label("Filter simulated results")
+    filter_runs.select_option("same")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("same")
+    filter_runs.select_option("fail")
+    expect(rows.first).to_contain_text("permissive")
+    filter_runs.select_option("pass")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("strict")
+    page.get_by_label("Search simulated runs").fill("PERMISSIVE")
+    expect(impact).to_contain_text("No matching runs.")
+    filter_runs.select_option("all")
+    expect(rows.first).to_contain_text("permissive")
+    page.fill("[name=min_correct]", "3")
+    expect(impact).to_have_count(0)
+    expect(button).to_be_disabled()
+    page.fill("[name=min_correct]", "2")
+    with page.expect_request("**/api/actions/impact") as request:
+        button.click()
+    assert request.value.post_data_json["profile"] == page.locator("#policy-preview").text_content()
+    expect(impact).to_contain_text("2 newly failing")
+    page.get_by_role("button", name="Restore imported values").click()
+    expect(impact).to_have_count(0)
+    page.click("#back")
+    page.get_by_role("button", name="Remove profile").click()
+    page.select_option("[name=dataset]", "label-policy-v1")
+    page.click("#execute")
+    button.click()
+    expect(impact).to_contain_text("No saved runs match this dataset fingerprint")
+
+
 def test_policy_builder_limits(dashboard_page):
     from playwright.sync_api import expect
 

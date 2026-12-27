@@ -17,6 +17,7 @@ _FIELDS = {
     "consistency": "dataset cases before after",
     "breakdown": "dataset cases replay",
     "dataset": "dataset cases profile",
+    "impact": "dataset cases profile",
     "stream": "cases replay",
     "validate-pack": "pack before after holdout",
     "review-pack": "pack before after",
@@ -61,6 +62,24 @@ def _history(path: Path, action: str, data: dict, work: Path) -> dict:
                           (data["name"], data["id"])).rowcount:
             raise ValueError("Baseline changed. Refresh the run list.")
         return _result({"unpinned": data["name"]}, "Unpinned")
+
+
+def _impact(path: Path, selected: datasets.Dataset, raw: str) -> dict:
+    profile = evaluation.load_profile(raw, selected)
+    digest = selected.digest
+    runs = []
+    with history.database(path) as db:
+        total = db.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+        for run in history.matching(
+            db, dataset=selected.name, digest=digest, source=profile["source"],
+        ):
+            failures = evaluation.failed_limits(profile, run["score"])
+            runs.append({
+                "id": run["id"], "model": run["model"], "revision": run["revision"],
+                "saved_at": run["saved_at"], "saved": run["passed"], "draft": not failures,
+                "failures": failures,
+            })
+    return _result({"profile": profile, "runs": runs, "excluded": total - len(runs)})
 
 
 def _run(path: Path, action: str, data: dict, work: Path) -> dict:
@@ -110,6 +129,8 @@ def _run(path: Path, action: str, data: dict, work: Path) -> dict:
         report = sdk.review(data["before"], data["after"], profile=data["profile"], dataset=dataset)
         return _result(report, report["status"])
     selected = datasets.resolve(dataset)
+    if action == "impact":
+        return _impact(path, selected, data["profile"])
     if action == "dataset":
         result = _result(datasets.describe(selected), "Valid", dataset=selected.document())
         if "profile" in data:

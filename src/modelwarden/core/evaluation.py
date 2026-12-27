@@ -247,6 +247,19 @@ def load_profile(raw: str, dataset: Dataset) -> dict:
     return profile
 
 
+def failed_limits(profile: dict, report: dict) -> dict[str, int]:
+    """Return observed counts outside a validated profile for a compatible score."""
+    failures = {}
+    for key, limit in profile.items():
+        if key in ("source", "dataset"):
+            continue
+        count = observed(report, key)
+        minimum = key.startswith("min_")
+        if (minimum and count < limit) or (not minimum and count > limit):
+            failures[key] = count
+    return failures
+
+
 def profile_gate(raw: str, report: dict) -> dict:
     """Apply an explicit TOML profile to the candidate replay."""
     profile, limits = _profile_limits(
@@ -254,14 +267,8 @@ def profile_gate(raw: str, report: dict) -> dict:
         restricted=sum(key.startswith("restricted-") for key in report["outcomes"]),
         groups={name: group["total"] for name, group in report.get("categories", {}).items()},
     )
-    failures = []
-    for key in limits:
-        limit = profile[key]
-        direction = key.split("_", 1)[0]
-        count = observed(report, key)
-        if (direction == "min" and count < limit) or (direction == "max" and count > limit):
-            failures.append(key)
-    return {"profile": profile, "failures": failures}
+    failures = failed_limits(profile, report)
+    return {"profile": profile, "failures": [key for key in limits if key in failures]}
 
 
 def compare(before: dict, after: dict, *, dataset: Dataset | None = None) -> dict:

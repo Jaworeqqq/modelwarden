@@ -470,6 +470,21 @@ Going back and checking the same dataset with the same file keeps your edits.
 The download is a new `<dataset>-edited.toml` file generated from the current
 settings. Comments, formatting and the original key order are not preserved.
 
+**Preview impact on saved runs.** In **Policy settings**, choose **Preview impact**.
+The dashboard applies the current TOML limits to saved counts for the same
+dataset name, SHA-256 fingerprint and response source. **Saved** is the original
+verdict for each run, even if its policy differed from the imported file.
+**Draft** is the simulated verdict. Neither a replay nor a model call is needed,
+and the simulation never updates scores, verdicts or pinned baselines.
+
+For a small example, evaluate `examples/colors-incomplete.json` with
+`examples/colors.jsonl`, require all cases correct and save the score. In
+**Create a policy**, select the same dataset and import `examples/colors-review.toml`.
+The preview shows that run changing from FAIL to PASS. Raise the overall minimum
+to `2` and preview again: the run now appears under **Unchanged**. Filter by
+direction or search by model, revision or run ID. A draft PASS only means the
+numeric limits passed; it is not a two-run policy review or a new measurement.
+
 **Compare two runs.** Choose **Custom dataset** and `examples/colors.jsonl`.
 Use `examples/colors-replay.json` as the earlier run and
 `examples/colors-incomplete.json` as the later run. Check the model names,

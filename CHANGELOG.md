@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- **Preview impact** compares each compatible saved verdict with a draft policy
+  using stored counts. Filter by PASS/FAIL transition and inspect missed limits
+  without replaying responses, calling a model or modifying history.
 - **Create a policy** builds TOML profiles in the opt-in dashboard. It bounds
   thresholds by dataset and access group, previews the exact TOML and lets you
   download it or start an evaluation with the profile already selected. Import

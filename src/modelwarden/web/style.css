@@ -127,6 +127,14 @@ button:disabled{opacity:.6;cursor:wait}
 .policy-changes :is(th,td):first-child{width:44%}
 .policy-changes td:last-child{color:var(--teal);font-weight:600}
 .policy-builder button:disabled{cursor:not-allowed}
+.policy-impact h3{margin:0 0 4px;font-size:16px}
+.policy-impact p{margin:10px 0;font-size:14px}
+.policy-impact .tools{flex-wrap:wrap;margin-bottom:8px}
+.policy-impact .tools :is(input,select){flex:1 1 180px;min-width:0}
+.policy-impact table{table-layout:fixed}
+.policy-impact :is(th,td):not(:first-child){width:70px;text-align:center}
+.policy-impact .failure{font-size:12px;margin-top:3px}
+#action-output .policy-impact .badge{font-size:12px;padding:3px 6px}
 .policy-builder .line{justify-content:space-between}
 .policy-builder label .meta{display:block;margin-top:3px;font-weight:400}
 .policy-builder .evidence-warning{font-size:13px}

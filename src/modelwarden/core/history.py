@@ -82,6 +82,16 @@ def _decode(row: sqlite3.Row) -> dict:
     return {**dict(row), "score": json.loads(row["score"]), "passed": bool(row["passed"])}
 
 
+def matching(
+    db: sqlite3.Connection, *, dataset: str, digest: str, source: str,
+) -> Iterator[dict]:
+    """Yield comparable scores newest first without loading unrelated runs."""
+    query = ("SELECT * FROM runs WHERE dataset=? AND dataset_sha256=? AND source=? "
+             "ORDER BY rowid DESC")
+    for row in db.execute(query, (dataset, digest, source)):
+        yield _decode(row)
+
+
 def timeline(db: sqlite3.Connection, model: str | None, *, trends: bool) -> list[dict]:
     previous = {}
     results = []
