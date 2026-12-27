@@ -12,13 +12,22 @@
   <header>
     <strong class="brand"><span class="mark" aria-hidden="true"></span>ModelWarden</strong>
     <span class="mode">Local &middot; Read-only</span>
-    <button id="actions" class="primary" aria-haspopup="dialog" hidden>Actions</button>
+    <button id="new-evaluation" class="primary" aria-haspopup="dialog" hidden>New evaluation</button>
+    <button id="actions" aria-haspopup="dialog" hidden>All tasks</button>
     <button id="refresh">Refresh</button>
     <details id="export" hidden><summary>Export</summary>
       <div><a download>JSON</a><a download>CSV</a><a download>HTML</a></div>
     </details>
   </header>
   <p id="notice" role="status">Loading evaluations...</p>
+  <section id="start" aria-labelledby="start-title" hidden>
+    <div class="line"><h2 id="start-title">Start an evaluation</h2><span class="badge">No saved runs</span></div>
+    <div class="start-options">
+      <button data-start="evaluate" aria-haspopup="dialog"><strong>Evaluate responses</strong><span>Replay JSON and a dataset</span></button>
+      <button data-start="example" aria-haspopup="dialog"><strong>Try an example</strong><span>4 mock responses &middot; No files needed</span></button>
+      <button data-start="compare" aria-haspopup="dialog"><strong>Compare two runs</strong><span>Earlier and later replay files</span></button>
+    </div>
+  </section>
   <main hidden>
     <aside>
       <h2>Runs <span id="count"></span></h2>

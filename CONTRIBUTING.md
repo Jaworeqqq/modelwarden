@@ -21,6 +21,22 @@ The separate coverage job installs `coverage>=7.6` alongside pytest, measures
 lines and branches in `src/modelwarden` and uploads the `coverage-xml` artifact.
 It is informational; the bare test matrix remains independent of coverage.
 
+## Dashboard browser test
+
+The optional first-evaluation test uses a temporary database, mock responses
+and a loopback server on a free port. With Microsoft Edge installed, run in a
+development environment from PowerShell:
+
+```powershell
+python -m pip install playwright
+$env:MODELWARDEN_BROWSER = "msedge"
+try { python -m pytest -q tests/test_dashboard.py } finally { Remove-Item Env:MODELWARDEN_BROWSER }
+```
+
+For Playwright Chromium, run `python -m playwright install chromium` and use
+`chromium` as the channel instead. Leave `MODELWARDEN_BROWSER` unset for the
+ordinary HTTP tests without a browser.
+
 ## Report benchmark
 
 From a checkout, capture a baseline before changing the renderer, then compare

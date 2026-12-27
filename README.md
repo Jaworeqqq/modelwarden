@@ -397,16 +397,18 @@ order, as JSON, CSV or standalone HTML. Case filters affect only the display.
 Use No comparison for a single JSON score. Downloads can contain model names,
 case IDs and metadata; treat them as private.
 
-**Offline actions.** To enable the Actions menu, start the dashboard explicitly
+**Offline actions.** To enable the **All tasks** menu, start the dashboard explicitly
 in write mode. This can create a new history database:
 
 ```bash
 modelwarden dashboard --actions --db modelwarden-history.db --port 0
 ```
 
-Open the printed URL and select **Actions**. The task chooser opens automatically
-when history is empty. Search across all tasks or select a group. For a first
-evaluation, select **Try an example**. This uses mock data and never calls a model.
+Open the printed URL. With an empty history, choose **Evaluate responses**,
+**Try an example** or **Compare two runs**. With saved runs, **New evaluation**
+opens the first step directly. **All tasks** always opens the full searchable list.
+For a first evaluation, choose **Try an example**. It uses mock data and never
+calls a model.
 
 1. **Input data:** keep the example selected and choose **Continue**. For your
   own data, choose **Evaluate responses** instead and select a dataset and replay.
@@ -417,8 +419,11 @@ evaluation, select **Try an example**. This uses mock data and never calls a mod
   **Save score to history** and then **Run and save**.
 
 The example fails the default criteria: only 2 of 100 cases are correct and
-96 are incomplete. **Edit inputs** returns to the first step. JSON, gate JSON,
-JUnit XML, HTML and CSV downloads are available even without saving the run.
+96 are incomplete. Expand an outcome to see its case IDs, or search by ID
+across outcomes. **Edit inputs** returns to the first step. For an unsaved
+result, **Review and save** returns to the final step. Only **Run and save**
+reruns the evaluation and saves a score. JSON, gate JSON, JUnit XML, HTML and
+CSV downloads are available even without saving the run.
 
 | Actions | Available offline |
 | --- | --- |

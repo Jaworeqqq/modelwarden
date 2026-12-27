@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- Added first-run shortcuts, searchable case IDs grouped by outcome and a
+  path from an unsaved result back to the save confirmation step.
 - Simplified the dashboard with searchable task groups, guided inputs, a mock
   example and an explicit review step before saving evaluation scores.
 - Added [offline dashboard actions](README.md#local-dashboard) for evaluation,

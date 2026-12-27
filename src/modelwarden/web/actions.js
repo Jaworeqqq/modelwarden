@@ -195,12 +195,14 @@ function chooseAction(name, example = false) {
   if (!keys) submitAction(name);
 }
 
-function openActions(names) {
+function openActions(names, task) {
   builtins = names;
   categories.selectedIndex = 0;
   searchTasks.value = "";
   showTasks();
   workspace.showModal();
+  if (task === "example") chooseAction("evaluate", true);
+  else if (task) chooseAction(task);
 }
 
 function download(container, title, filename, content, mime = "application/json") {
@@ -210,6 +212,53 @@ function download(container, title, filename, content, mime = "application/json"
   downloads.push(link.href);
   link.download = filename;
   container.append(link);
+}
+
+function outcomeGroups(report) {
+  const section = element("div", null, "outcomes");
+  const search = element("input");
+  search.type = "search";
+  search.placeholder = "Find a case by ID";
+  search.setAttribute("aria-label", search.placeholder);
+  const groups = new Map();
+  for (const [id, outcome] of Object.entries(report.outcomes)) {
+    if (!groups.has(outcome)) groups.set(outcome, []);
+    groups.get(outcome).push(id);
+  }
+  const empty = element("p", "No matching cases.");
+  const filters = [];
+  section.append(search, empty);
+  for (const [outcome, ids] of groups) {
+    const group = element("details");
+    const summary = element("summary");
+    const label = human(outcome);
+    const count = element("strong");
+    summary.append(element("span", label[0].toUpperCase() + label.slice(1)), count);
+    const list = element("ul");
+    group.append(summary, list);
+    section.append(group);
+    let matches = ids;
+    function renderMatches() {
+      list.replaceChildren();
+      if (!group.open) return;
+      for (const id of matches) list.append(element("li", id));
+    }
+    group.ontoggle = renderMatches;
+    filters.push(term => {
+      matches = term ? ids.filter(id => id.toLowerCase().includes(term)) : ids;
+      group.hidden = !matches.length;
+      count.textContent = term ? `${matches.length} of ${ids.length}` : ids.length;
+      group.open = !!term && !group.hidden;
+      renderMatches();
+    });
+  }
+  search.oninput = () => {
+    const term = search.value.trim().toLowerCase();
+    for (const filter of filters) filter(term);
+    empty.hidden = !!section.querySelector("details:not([hidden])");
+  };
+  search.oninput();
+  return section;
 }
 
 function displayResult(action, result, submitted) {
@@ -226,6 +275,14 @@ function displayResult(action, result, submitted) {
   if (action === "evaluate") {
     const summary = fields.querySelector("dl");
     output.append(element("p", `Pass criteria: ${summary.lastElementChild.textContent} · ${result.run_id ? "Saved to history" : "Not saved"}`, "meta"));
+    if (!result.run_id) {
+      const save = element("button", "Review and save");
+      save.onclick = () => {
+        form.elements.save.checked = true;
+        showStep(fields.children.length - 1);
+      };
+      heading.append(save);
+    }
   }
   if (result.run_id) {
     const view = element("button", `View run ${result.run_id.slice(0, 7)}`);
@@ -265,10 +322,12 @@ function displayResult(action, result, submitted) {
     const total = action === "consistency" ? `${report.total} cases · ${report.runs} runs` :
       `${report.counts.correct || 0}/${report.total} correct`;
     heading.append(element("strong", total));
-    const rows = Object.entries(report.counts).map(([key, count]) => [human(key), count]);
-    const grid = element("div");
-    table(grid, ["Outcome", "Cases"], rows);
-    output.append(grid);
+    if (action !== "evaluate") {
+      const rows = Object.entries(report.counts).map(([key, count]) => [human(key), count]);
+      const grid = element("div");
+      table(grid, ["Outcome", "Cases"], rows);
+      output.append(grid);
+    }
   } else if (report.run_ids) {
     heading.append(element("strong", counted(report.run_ids.length, "unpinned run")));
     if (!report.applied && report.run_ids.length) {
@@ -310,6 +369,7 @@ function displayResult(action, result, submitted) {
     const explanation = check ? `${labels[reason] || human(reason)}: ${check.observed} (${threshold} ${check.limit})` : human(reason);
     output.append(element("p", explanation, "failure"));
   }
+  if (action === "evaluate") output.append(outcomeGroups(report));
   const links = element("div", null, "line downloads");
   download(links, "Report JSON", `${action}.json`, report);
   if (result.dataset) download(links, "Cases JSON", "cases.json", result.dataset);

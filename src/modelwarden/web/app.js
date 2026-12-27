@@ -267,17 +267,22 @@ async function refresh(preferredId) {
     runs = data.runs;
     pins = data.baselines;
     find("#actions").hidden = !data.datasets;
+    find("#new-evaluation").hidden = !data.datasets || !runs.length;
+    find("#start").hidden = !data.datasets || !!runs.length;
     if (data.datasets) {
       find(".mode").textContent = "Local · Actions enabled";
       find("#actions").onclick = () => openActions(data.datasets);
+      find("#new-evaluation").onclick = () => openActions(data.datasets, "evaluate");
+      for (const button of document.querySelectorAll("[data-start]")) {
+        button.onclick = () => openActions(data.datasets, button.dataset.start);
+      }
     }
     find("main").hidden = !runs.length;
     if (!runs.length) {
       selection = detail = null;
       series = [];
       find("#export").hidden = true;
-      notice("No saved evaluations in this database.");
-      if (data.datasets && !find("#workspace").open && ticket === 1) openActions(data.datasets);
+      notice(data.datasets ? "" : "No saved evaluations in this database.");
       return;
     }
     const retained = runs.find(item => item.id === (preferredId || selection?.id));

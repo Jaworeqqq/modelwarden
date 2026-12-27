@@ -1,5 +1,6 @@
 """Exercise the actual loopback service without contacting external endpoints."""
 import json
+import os
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
@@ -79,32 +80,67 @@ def test_read_only_dashboard(tmp_path):
 
 
 @pytest.fixture
-def actions(tmp_path):
+def action_server(tmp_path):
     with server(tmp_path / "actions.db", 0, actions=True) as http:
         thread = Thread(target=http.serve_forever, daemon=True)
         thread.start()
-
-        def send(name, data, status=200, **headers):
-            client = HTTPConnection(*http.server_address, timeout=5)
-            local = {"Origin": f"http://127.0.0.1:{http.server_port}",
-                     "X-ModelWarden": "actions", "Content-Type": "application/json"}
-            try:
-                body = json.dumps(data) if data is not None else None
-                client.request("POST", f"/api/actions/{name}", body, local | headers)
-                response = client.getresponse()
-                raw = response.read()
-                assert response.status == status, raw[:250]
-                if status == 200:
-                    assert response.getheader("Cache-Control") == "no-store"
-                    return json.loads(raw)
-            finally:
-                client.close()
-
         try:
-            yield send
+            yield http
         finally:
             http.shutdown()
             thread.join()
+
+
+@pytest.fixture
+def actions(action_server):
+    def send(name, data, status=200, **headers):
+        client = HTTPConnection(*action_server.server_address, timeout=5)
+        local = {"Origin": f"http://127.0.0.1:{action_server.server_port}",
+                 "X-ModelWarden": "actions", "Content-Type": "application/json"}
+        try:
+            body = json.dumps(data) if data is not None else None
+            client.request("POST", f"/api/actions/{name}", body, local | headers)
+            response = client.getresponse()
+            raw = response.read()
+            assert response.status == status, raw[:250]
+            if status == 200:
+                assert response.getheader("Cache-Control") == "no-store"
+                return json.loads(raw)
+        finally:
+            client.close()
+
+    return send
+
+
+@pytest.mark.skipif(not os.getenv("MODELWARDEN_BROWSER"), reason="local browser opt-in")
+def test_first_evaluation(action_server, tmp_path):
+    from playwright.sync_api import expect, sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel=os.environ["MODELWARDEN_BROWSER"])
+        page = browser.new_page(viewport={"width": 360, "height": 760})
+        page.set_default_timeout(5000)
+        page.goto(f"http://127.0.0.1:{action_server.server_port}/")
+        page.get_by_role("button", name="Try an example").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Continue").click()
+        page.get_by_role("button", name="Run evaluation").click()
+        expect(page.locator("#action-output")).to_contain_text("Not saved")
+        search = page.get_by_role("searchbox", name="Find a case by ID")
+        search.fill("PUBLIC-TEXT-SINGLE-RED")
+        expect(page.locator(".outcomes li:visible")).to_have_text(["public-text-single-red"])
+        search.fill("no-such-case")
+        expect(page.locator(".outcomes")).to_contain_text("No matching cases")
+        page.get_by_role("button", name="Review and save").click()
+        with history.database(tmp_path / "actions.db") as db:
+            assert history.timeline(db, None, trends=False) == []
+        page.get_by_role("button", name="Run and save").click()
+        expect(page.locator("#action-output")).to_contain_text("Saved to history")
+        page.get_by_role("button", name="Done").click()
+        expect(page.locator("#runs button")).to_have_count(1)
+        page.get_by_role("button", name="New evaluation").click()
+        expect(page.locator("[name=replay]")).to_be_visible()
+        browser.close()
 
 
 def test_action_boundaries(actions, tmp_path):
