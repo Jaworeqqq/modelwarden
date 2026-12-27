@@ -442,6 +442,21 @@ result, **Review and save** returns to the final step. Only **Run and save**
 reruns the evaluation and saves a score. JSON, gate JSON, JUnit XML, HTML and
 CSV downloads are available even without saving the run.
 
+**Create a policy.** In **All tasks**, choose **Create a policy**. Pick a
+built-in dataset or upload JSON or JSONL, then select **Check dataset**. The
+local dashboard validates the cases and sets the ranges for the numeric fields.
+Choose a source matching the replay (`mock` or `recorded`). The defaults require
+all answers to be correct, with no incomplete cases or unexpected answers.
+For version 2 datasets, you can also set a minimum for each access group present.
+An empty optional field omits that limit; zero writes an explicit `0`.
+
+To reproduce `examples/colors-review.toml`, use `examples/colors.jsonl` with
+**Mock responses**. Set all three required limits and the public minimum to `1`.
+Leave the restricted minimum empty. Check the live TOML preview, then choose
+**Download TOML** to export the file or **Use in evaluation** to carry the
+dataset and policy into a new evaluation. Neither choice runs an evaluation
+or saves a score. The server checks the policy against the replay when you run it.
+
 **Compare two runs.** Choose **Custom dataset** and `examples/colors.jsonl`.
 Use `examples/colors-replay.json` as the earlier run and
 `examples/colors-incomplete.json` as the later run. Check the model names,
@@ -465,7 +480,7 @@ policy, failed numeric checks appear first with the required and actual values.
 
 | Actions | Available offline |
 | --- | --- |
-| Evaluation | Score a replay, compare two replays, review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
+| Evaluation | Score a replay, compare two replays, create, export or review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
 | Data and packs | Inspect or export a dataset, validate a control pack with optional logs and holdout, or review two decision logs. |
 | History | Filter trends by model, pin or unpin a baseline, preview and confirm removal of unpinned runs. Pinning never replaces an existing name. |
 | Evidence | Create a ZIP from a saved run or verify a ZIP against its manifest and an optional trusted SHA-256 digest. |

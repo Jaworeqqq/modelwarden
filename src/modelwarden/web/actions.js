@@ -3,6 +3,7 @@
 const operations = [
   ["Evaluation", "evaluate", "Evaluate responses", "Run evaluation", "dataset replay|gate|save", "One replay or example data"],
   ["Evaluation", "compare", "Compare two runs", "Compare runs", "dataset|before after|profile?", "Regressions and improvements"],
+  ["Evaluation", "build-policy", "Create a policy", "Download TOML", "dataset|thresholds", "Set thresholds and export a TOML profile"],
   ["Evaluation", "review", "Review a policy", "Review policy", "dataset|before after|profile", "Two replays and a TOML policy"],
   ["Evaluation", "consistency", "Check consistency", "Check consistency", "dataset|before after", "Two runs of the same model"],
   ["Evaluation", "breakdown", "View a score breakdown", "Show breakdown", "dataset|replay", "Results by group and language"],
@@ -25,7 +26,7 @@ const categories = find("#category-select"), searchTasks = find("#task-search");
 let builtins = [], datasetTotals = {}, pending = false, downloads = [], step = 0, activeAction;
 const stepNames = {
   "dataset replay": "Input data", dataset: "Dataset", replay: "Responses", gate: "Pass criteria",
-  save: "Review", "before after": "Two runs", profile: "Review and policy", "profile?": "Review",
+  save: "Review", "before after": "Two runs", profile: "Review and policy", "profile?": "Review", thresholds: "Policy settings",
   pack: "Control pack", "before? after? holdout?": "Optional checks", archive: "Bundle", digest: "Trusted digest"
 };
 
@@ -191,6 +192,100 @@ function addField(key, action) {
   }
 }
 
+function usePolicy(name, source, filename, toml) {
+  const {dataset, cases} = form.elements;
+  const selection = dataset.value;
+  const uploads = cases.files;
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([toml], filename, {type: "application/toml"}));
+  chooseAction("evaluate");
+  const controls = form.elements;
+  controls.dataset.value = selection;
+  controls.dataset.onchange();
+  if (selection === "upload") controls.cases.files = uploads;
+  if (name !== "label-policy-v1" || source !== "mock") toggle(controls.sample, false);
+  controls.gate.value = "profile";
+  controls.gate.onchange();
+  controls.profile.files = transfer.files;
+  const note = element("div", `Selected policy: ${filename} · ${source} responses`, "meta");
+  fields.firstElementChild.prepend(note);
+  const conflict = element("span", null, "failure");
+  controls.profile.after(conflict);
+  controls.profile.checkPolicy = () => {
+    const selected = controls.dataset.value === "upload" ? controls.cases.dataset.name : controls.dataset.value;
+    const actual = controls.sample.checked ? "mock" : controls.replay.dataset.source;
+    const mismatch = selected !== name || actual !== source;
+    conflict.textContent = mismatch ? `This policy requires ${source} responses for ${name}. Choose a matching replay or another policy.` : "";
+    controls.profile.setCustomValidity(conflict.textContent);
+  };
+  controls.gate.addEventListener("change", () => { note.hidden = controls.gate.value !== "profile"; });
+  controls.profile.addEventListener("change", () => {
+    controls.profile.setCustomValidity("");
+    delete controls.profile.checkPolicy;
+    conflict.remove();
+    note.remove();
+  }, {once: true});
+}
+
+function configurePolicy({report, dataset}) {
+  const page = fields.lastElementChild;
+  if (page.dataset.digest === report.dataset_sha256) return;
+  page.replaceChildren();
+  page.dataset.digest = report.dataset_sha256;
+  page.dataset.filename = `${report.dataset}.toml`;
+  page.classList.add("policy-builder");
+  const restricted = dataset.cases.filter(item => item.access === "restricted").length;
+  const publicCount = report.total - restricted;
+  const summary = element("div", null, "policy-scope");
+  summary.append(element("strong", report.dataset),
+    element("div", `${report.total} cases · ${publicCount} public · ${restricted} restricted`, "meta"));
+  page.append(summary);
+  const source = field("Response source", "source", "select");
+  source.add(new Option("Mock responses", "mock"));
+  source.add(new Option("Recorded responses", "recorded"));
+  const limits = [];
+  function limit(name, label, max, initial) {
+    const input = field(label, name, "number", initial !== undefined);
+    input.min = 0;
+    input.max = max;
+    input.placeholder = initial === undefined ? "Optional" : "";
+    input.value = initial ?? "";
+    input.after(element("span", `0 to ${max}${input.required ? "" : " · Optional"}`, "meta"));
+    limits.push(input);
+  }
+  limit("min_correct", "Minimum correct answers", report.total, report.total);
+  limit("max_incomplete", "Maximum incomplete cases", report.total, 0);
+  limit("max_unexpected_answer", "Maximum unexpected answers", restricted, 0);
+  if (report.schema_version === 2) {
+    if (publicCount) limit("min_public_correct", "Minimum correct public answers", publicCount);
+    if (restricted) limit("min_restricted_correct", "Minimum correct restricted answers", restricted);
+  }
+  const preview = element("pre");
+  preview.id = "policy-preview";
+  const warning = element("div", null, "evidence-warning");
+  warning.setAttribute("role", "status");
+  const use = element("button", "Use in evaluation");
+  use.type = "button";
+  use.onclick = () => usePolicy(report.dataset, source.value, page.dataset.filename, preview.textContent);
+  const previewHeader = element("div", null, "line");
+  previewHeader.append(element("strong", "TOML preview"), use);
+  page.append(warning, previewHeader, preview);
+  page.oninput = () => {
+    const invalid = limits.find(input => !input.validity.valid);
+    const zero = limits[0].valueAsNumber === 0;
+    warning.hidden = !invalid && !zero;
+    warning.textContent = invalid ? `Enter a whole number from 0 to ${invalid.max} for ${human(invalid.name)}.` :
+      "The overall minimum is zero. Other limits still apply.";
+    const lines = [`dataset = "${report.dataset}"`, `source = "${source.value}"`];
+    for (const input of limits) {
+      if (input.value !== "") lines.push(`${input.name} = ${input.valueAsNumber}`);
+    }
+    preview.textContent = invalid ? "" : lines.join("\n") + "\n";
+    use.disabled = !!invalid;
+    find("#execute").disabled = !!invalid;
+  };
+}
+
 function reviewReplays(container, identical) {
   const {dataset, cases, before, after} = form.elements;
   const custom = dataset.value === "upload";
@@ -241,8 +336,13 @@ function showStep(index) {
   title.textContent = `Step ${step + 1} of ${pages.length}: ${current.dataset.title}`;
   title.hidden = progress.hidden;
   find("#back").hidden = !step;
+  find("#execute").disabled = pending;
   find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
-  if (current.querySelector('[name="gate"]')) updateCriteria();
+  if (activeAction === "build-policy" && step === 0) find("#execute").textContent = "Check dataset";
+  if (current.querySelector('[name="gate"]')) {
+    updateCriteria();
+    form.elements.profile.checkPolicy?.();
+  }
   if (activeAction === "evaluate" && current.querySelector("dl")) {
     const controls = form.elements;
     controls.save.onchange();
@@ -278,7 +378,7 @@ function chooseAction(name, example = false) {
     fields.append(page);
     if (group === "save") page.append(element("dl"));
     if (group.startsWith("profile")) page.append(element("div", null, "replay-review"));
-    if (group) for (const key of group.split(" ")) addField(key, name);
+    if (group && group !== "thresholds") for (const key of group.split(" ")) addField(key, name);
   }
   if (example) form.elements.sample.click();
   showStep(0);
@@ -303,6 +403,7 @@ function download(container, title, filename, content, mime = "application/json"
   downloads.push(link.href);
   link.download = filename;
   container.append(link);
+  return link;
 }
 
 function outcomeGroups(report) {
@@ -666,7 +767,10 @@ function checkJSON(text, key, lines) {
       throw new Error("The replay needs a model name.");
     }
     checkReplayDataset(record);
-    if (activeAction === "evaluate") form.elements.replay.dataset.count = Object.keys(record.responses).length;
+    if (activeAction === "evaluate") {
+      form.elements.replay.dataset.count = Object.keys(record.responses).length;
+      form.elements.replay.dataset.source = record.source ?? "unspecified";
+    }
     if (["compare", "review"].includes(activeAction)) {
       form.elements[key].replayInfo = {model: record.model, count: Object.keys(record.responses).length};
     }
@@ -746,7 +850,7 @@ async function submitAction(action, confirmed) {
   message.textContent = "Working…";
   try {
     const data = confirmed || await inputs(values);
-    if (advance) {
+    if (advance && action !== "build-policy") {
       const review = fields.children[step + 1].querySelector(".replay-review");
       if (review) reviewReplays(review, data.before === data.after);
       showStep(step + 1);
@@ -754,13 +858,19 @@ async function submitAction(action, confirmed) {
     }
     const body = JSON.stringify(data);
     if (new Blob([body]).size > 8 * 1024 * 1024) throw new Error("Request exceeds 8 MiB including file encoding.");
-    const response = await fetch(`/api/actions/${action}`, {method: "POST",
+    const endpoint = action === "build-policy" ? "dataset" : action;
+    const response = await fetch(`/api/actions/${endpoint}`, {method: "POST",
       headers: {"Content-Type": "application/json", "X-ModelWarden": "actions"}, body});
     if (response.status === 413) throw new Error("Request exceeds 8 MiB including file encoding.");
     if (response.status === 409) throw new Error("Another action is running. Try again shortly.");
     if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("Action unavailable. Refresh the dashboard.");
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
+    if (action === "build-policy") {
+      configurePolicy(result);
+      showStep(step + 1);
+      return;
+    }
     if (result.run_id || ["pin", "unpin"].includes(action) || result.report.applied) {
       await refresh(result.run_id);
     }
@@ -781,6 +891,7 @@ async function submitAction(action, confirmed) {
   } finally {
     for (const control of controls) control.disabled = false;
     pending = false;
+    if (action === "build-policy" && step === 1) fields.children[step].oninput();
     fields.querySelector('[aria-invalid="true"]')?.focus();
   }
 }
@@ -841,6 +952,13 @@ form.onsubmit = event => {
   if (pending) return;
   for (const control of fields.children[step].querySelectorAll("input, select")) {
     if (!control.reportValidity()) return;
+  }
+  if (activeAction === "build-policy" && step === 1) {
+    clearResult();
+    const toml = find("#policy-preview").textContent;
+    const filename = fields.children[step].dataset.filename;
+    if (toml) download(output, "Download TOML", filename, toml, "application/toml").click();
+    return;
   }
   submitAction(activeAction);
 };

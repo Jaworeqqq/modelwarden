@@ -1,6 +1,7 @@
 """Exercise the actual loopback service without contacting external endpoints."""
 import json
 import os
+import tomllib
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
@@ -391,6 +392,102 @@ def test_compare_equal_scores(dashboard_page):
     expect(rows.locator("td")).to_have_text([
         "public-text-single-red", "over refusal", "incomplete",
     ])
+
+
+def test_policy_builder_export_and_evaluation(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    posts = []
+
+    def record_post(request):
+        if request.method == "POST":
+            posts.append(request.url.rsplit("/", 1)[-1])
+
+    page.on("request", record_post)
+    page.click("#actions")
+    page.locator("#action-list button").filter(has_text="Create a policy").click()
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    page.get_by_role("button", name="Check dataset").click()
+    preview = page.locator("#policy-preview")
+    expect(preview).to_contain_text("min_correct = 2")
+    expect(page.locator("[name=max_unexpected_answer]")).to_have_attribute("max", "1")
+    expect(page.locator("[name=min_restricted_correct]")).to_have_attribute("max", "1")
+    for key in ("min_correct", "max_incomplete", "max_unexpected_answer", "min_public_correct"):
+        page.fill(f"[name={key}]", "1")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download TOML").click()
+    assert download.value.suggested_filename == "colors-demo-v1.toml"
+    profile = download.value.path().read_bytes().decode()
+    assert profile == preview.text_content()
+    assert tomllib.loads(profile) == tomllib.loads((examples / "colors-review.toml").read_text())
+    page.get_by_role("button", name="Use in evaluation").click()
+    expect(page.locator("[name=sample]")).to_be_hidden()
+    no_source = json.loads((examples / "colors-replay.json").read_bytes())
+    del no_source["source"]
+    page.set_input_files("[name=replay]", {
+        "name": "no-source.json", "mimeType": "application/json",
+        "buffer": json.dumps(no_source).encode(),
+    })
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator("#action-fields")).to_contain_text("requires mock responses")
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator("[name=profile]")).to_be_focused()
+    page.click("#back")
+    page.set_input_files("[name=replay]", examples / "colors-replay.json")
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator("[name=gate]")).to_have_value("profile")
+    page.get_by_role("button", name="Continue").click()
+    expect(page.locator("#action-fields dl")).to_contain_text("colors-demo-v1.toml")
+    assert posts == ["dataset"]
+    with page.expect_response("**/api/actions/evaluate") as response:
+        page.get_by_role("button", name="Run evaluation").click()
+    assert response.value.request.post_data_json["profile"] == profile
+    expect(page.locator("#action-output")).to_contain_text("2/2 correct")
+    expect(page.locator(".policy-checks .good")).to_have_count(4)
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.timeline(db, None, trends=False) == []
+
+
+def test_policy_builder_limits(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.click("#actions")
+    page.locator("#action-list button").filter(has_text="Create a policy").click()
+    check = page.get_by_role("button", name="Check dataset")
+    check.click()
+    preview = page.locator("#policy-preview")
+    expect(preview).to_contain_text("min_correct = 100")
+    expect(page.locator("[name=min_public_correct]")).to_have_count(0)
+    page.fill("[name=min_correct]", "0")
+    expect(page.locator(".policy-builder")).to_contain_text("overall minimum is zero")
+    download = page.get_by_role("button", name="Download TOML")
+    for value in ("", "-1", "0.5", "101"):
+        page.fill("[name=min_correct]", value)
+        expect(download).to_be_disabled()
+        expect(page.get_by_role("button", name="Use in evaluation")).to_be_disabled()
+        expect(preview).to_be_empty()
+    page.click("#back")
+    check.click()
+    expect(download).to_be_disabled()
+    expect(page.locator("[name=min_correct]")).to_have_value("101")
+    page.click("#back")
+    page.select_option("[name=dataset]", datasets.MULTILINGUAL)
+    check.click()
+    expect(preview).to_contain_text("min_correct = 500")
+    page.select_option("[name=source]", "recorded")
+    page.fill("[name=min_restricted_correct]", "0")
+    profile = tomllib.loads(preview.text_content())
+    assert profile["source"] == "recorded" and profile["min_restricted_correct"] == 0
+    assert "min_public_correct" not in profile
+    page.fill("[name=min_restricted_correct]", "251")
+    expect(download).to_be_disabled()
+    page.click("#all-tasks")
+    page.locator("#action-list button").filter(has_text="Evaluate responses").click()
+    expect(page.get_by_role("button", name="Continue")).to_be_enabled()
 
 
 def test_policy_review_decisions(dashboard_page):
