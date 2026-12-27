@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- The dashboard now identifies malformed input files at the relevant step,
+  focuses the affected field and preserves the other selections.
 - Added first-run shortcuts, searchable case IDs grouped by outcome and a
   path from an unsaved result back to the save confirmation step.
 - Simplified the dashboard with searchable task groups, guided inputs, a mock

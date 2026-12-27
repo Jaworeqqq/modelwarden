@@ -433,7 +433,13 @@ CSV downloads are available even without saving the run.
 | Evidence | Create a ZIP from a saved run or verify a ZIP against its manifest and an optional trusted SHA-256 digest. |
 | System | Check installation diagnostics and search the rule catalogue. |
 
-Choose input files in the browser. The local server accepts up to **8 MiB per
+The wizard checks selected files before advancing. It flags empty files,
+invalid UTF-8 text, malformed JSON and common replay/dataset mix-ups. For
+malformed JSONL, it identifies the line number. Replace only the flagged file;
+the other selections stay in place. These checks do not replace the local
+server's validation of the complete request, policy or evidence bundle.
+
+The local server accepts up to **8 MiB per
 request**, including JSON and Base64 encoding. Use the CLI for larger streams,
 checkpoints and commands outside this menu. The dashboard does not accept
 shell commands or server-side input paths. Other local clients can modify

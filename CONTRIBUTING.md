@@ -23,8 +23,9 @@ It is informational; the bare test matrix remains independent of coverage.
 
 ## Dashboard browser test
 
-The optional first-evaluation test uses a temporary database, mock responses
-and a loopback server on a free port. With Microsoft Edge installed, run in a
+The optional browser tests cover the first evaluation and correction of invalid
+uploads before submission. Each uses a temporary database, mock responses and
+a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:
 
 ```powershell

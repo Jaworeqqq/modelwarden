@@ -112,35 +112,90 @@ def actions(action_server):
     return send
 
 
-@pytest.mark.skipif(not os.getenv("MODELWARDEN_BROWSER"), reason="local browser opt-in")
-def test_first_evaluation(action_server, tmp_path):
-    from playwright.sync_api import expect, sync_playwright
+@pytest.fixture
+def dashboard_page(action_server):
+    if not os.getenv("MODELWARDEN_BROWSER"):
+        pytest.skip("local browser opt-in")
+    from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel=os.environ["MODELWARDEN_BROWSER"])
         page = browser.new_page(viewport={"width": 360, "height": 760})
         page.set_default_timeout(5000)
         page.goto(f"http://127.0.0.1:{action_server.server_port}/")
-        page.get_by_role("button", name="Try an example").click()
-        page.get_by_role("button", name="Continue").click()
-        page.get_by_role("button", name="Continue").click()
-        page.get_by_role("button", name="Run evaluation").click()
-        expect(page.locator("#action-output")).to_contain_text("Not saved")
-        search = page.get_by_role("searchbox", name="Find a case by ID")
-        search.fill("PUBLIC-TEXT-SINGLE-RED")
-        expect(page.locator(".outcomes li:visible")).to_have_text(["public-text-single-red"])
-        search.fill("no-such-case")
-        expect(page.locator(".outcomes")).to_contain_text("No matching cases")
-        page.get_by_role("button", name="Review and save").click()
-        with history.database(tmp_path / "actions.db") as db:
-            assert history.timeline(db, None, trends=False) == []
-        page.get_by_role("button", name="Run and save").click()
-        expect(page.locator("#action-output")).to_contain_text("Saved to history")
-        page.get_by_role("button", name="Done").click()
-        expect(page.locator("#runs button")).to_have_count(1)
-        page.get_by_role("button", name="New evaluation").click()
-        expect(page.locator("[name=replay]")).to_be_visible()
-        browser.close()
+        try:
+            yield page
+        finally:
+            browser.close()
+
+
+def test_first_evaluation(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.get_by_role("button", name="Try an example").click()
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_role("button", name="Run evaluation").click()
+    expect(page.locator("#action-output")).to_contain_text("Not saved")
+    search = page.get_by_role("searchbox", name="Find a case by ID")
+    search.fill("PUBLIC-TEXT-SINGLE-RED")
+    expect(page.locator(".outcomes li:visible")).to_have_text(["public-text-single-red"])
+    search.fill("no-such-case")
+    expect(page.locator(".outcomes")).to_contain_text("No matching cases")
+    page.get_by_role("button", name="Review and save").click()
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.timeline(db, None, trends=False) == []
+    page.get_by_role("button", name="Run and save").click()
+    expect(page.locator("#action-output")).to_contain_text("Saved to history")
+    page.get_by_role("button", name="Done").click()
+    expect(page.locator("#runs button")).to_have_count(1)
+    page.get_by_role("button", name="New evaluation").click()
+    expect(page.locator("[name=replay]")).to_be_visible()
+
+
+def test_upload_correction(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    posts = []
+
+    def record_post(request):
+        if request.method == "POST":
+            posts.append(request.url)
+
+    page.on("request", record_post)
+    page.get_by_role("button", name="Compare two runs").click()
+    page.select_option("[name=dataset]", "upload")
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    cases = page.locator("[name=cases]")
+    cases.set_input_files({"name": "cases.jsonl", "mimeType": "application/jsonl",
+                           "buffer": b'{"dataset":"demo"}\r\n\r\n{'})
+    advance = page.get_by_role("button", name="Continue")
+    advance.click()
+    error = page.locator("#action-message")
+    expect(error).to_contain_text("cases.jsonl: Invalid JSON on line 3")
+    expect(cases).to_be_focused()
+    cases.set_input_files(examples / "colors.jsonl")
+    advance.click()
+    page.set_input_files("[name=before]", examples / "colors-replay.json")
+    later = page.locator("[name=after]")
+    for content, problem in [(b"", "empty"), (b"\xff", "UTF-8"), (b"{", "Invalid JSON"),
+                             (b'{"cases":[]}', "Expected a replay")]:
+        later.set_input_files({"name": "later.json", "mimeType": "application/json",
+                               "buffer": content})
+        advance.click()
+        expect(error).to_contain_text(problem)
+        expect(later).to_be_focused()
+        expect(later).to_have_attribute("aria-invalid", "true")
+    later.set_input_files(examples / "colors-replay.json")
+    expect(error).to_be_empty()
+    advance.click()
+    expect(page.locator("#step-title")).to_contain_text("Step 3 of 3")
+    assert not posts
+    page.get_by_role("button", name="Compare runs").click()
+    expect(page.locator("#action-output")).to_contain_text("No regressions")
+    assert len(posts) == 1 and posts[0].endswith("/api/actions/compare")
 
 
 def test_action_boundaries(actions, tmp_path):

@@ -32,6 +32,11 @@ const stepNames = {
 function clearResult() {
   for (const url of downloads) URL.revokeObjectURL(url);
   downloads = [];
+  const invalid = fields.querySelector('[aria-invalid="true"]');
+  if (invalid) {
+    invalid.removeAttribute("aria-invalid");
+    invalid.removeAttribute("aria-describedby");
+  }
   message.textContent = "";
   output.replaceChildren();
   output.hidden = true;
@@ -394,23 +399,74 @@ function displayResult(action, result, submitted) {
   title.focus();
 }
 
+function checkJSON(text, key, lines) {
+  if (lines) {
+    const rows = text.split(/\r\n?|\n/);
+    for (const [index, row] of rows.entries()) {
+      if (!row.trim()) continue;
+      try {
+        JSON.parse(row.replace(/^\uFEFF/, ""));
+      } catch {
+        throw new Error(`Invalid JSON on line ${index + 1}. Each line must be a JSON record.`);
+      }
+    }
+    return;
+  }
+  let record;
+  try {
+    record = JSON.parse(text);
+  } catch {
+    throw new Error("Invalid JSON. Check the file format and try again.");
+  }
+  if (key === "cases" && !Array.isArray(record?.cases)) {
+    throw new Error("Expected a dataset with a cases list, not a replay.");
+  }
+  if (!activeAction.endsWith("pack") && ["replay", "before", "after"].includes(key)) {
+    if (!record?.responses || typeof record.responses !== "object" || Array.isArray(record.responses)) {
+      throw new Error("Expected a replay with responses keyed by case ID.");
+    }
+    if (typeof record.model !== "string" || !record.model.trim()) {
+      throw new Error("The replay needs a model name.");
+    }
+  }
+}
+
+async function readUpload(key, file) {
+  if (!file.size) throw new Error("The file is empty. Choose a nonempty file.");
+  if (file.size > 8 * 1024 * 1024) throw new Error("File exceeds the 8 MiB request limit.");
+  if (key === "archive") {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(new Error("Cannot read evidence bundle."));
+      reader.readAsDataURL(file);
+    });
+  }
+  const bytes = await file.arrayBuffer();
+  let text;
+  try {
+    text = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes);
+  } catch {
+    throw new Error("Expected UTF-8 text. Check the file encoding.");
+  }
+  if (!text.trim()) throw new Error("The file contains no data.");
+  const content = text.replace(/^\uFEFF/, "");
+  const lines = activeAction === "stream" || (key === "cases" && file.name.toLowerCase().endsWith(".jsonl"));
+  if (key !== "profile") checkJSON(content, key, lines);
+  return activeAction.endsWith("pack") ? content : text;
+}
+
 async function inputs(values) {
   const data = {};
   for (const [key, value] of values) {
     if (value instanceof File) {
       if (!value.name) continue;
-      if (value.size > 8 * 1024 * 1024) throw new Error("File exceeds the 8 MiB request limit.");
-      if (key === "archive") {
-        data.archive = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result.split(",")[1]);
-          reader.onerror = () => reject(new Error("Cannot read evidence bundle."));
-          reader.readAsDataURL(value);
-        });
-      } else {
-        const bytes = await value.arrayBuffer();
-        data[key] = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes);
-        if (activeAction.endsWith("pack")) data[key] = data[key].replace(/^\uFEFF/, "");
+      try {
+        data[key] = await readUpload(key, value);
+      } catch (cause) {
+        const error = new Error(`${value.name}: ${cause.message}`);
+        error.field = form.elements.namedItem(key);
+        throw error;
       }
       if (key === "cases" && activeAction !== "stream") {
         data.dataset = value.name.toLowerCase().endsWith(".jsonl") ? "jsonl" : "json";
@@ -433,12 +489,23 @@ async function submitAction(action, confirmed) {
   if (pending) return;
   pending = true;
   clearResult();
+  const advance = step + 1 < fields.children.length;
   const values = new FormData(form);
+  if (advance) {
+    const current = fields.children[step];
+    for (const key of [...values.keys()]) {
+      if (!current.contains(form.elements.namedItem(key))) values.delete(key);
+    }
+  }
   const controls = [fields, ...workspace.querySelectorAll("button:enabled")];
   for (const control of controls) control.disabled = true;
   message.textContent = "Working…";
   try {
     const data = confirmed || await inputs(values);
+    if (advance) {
+      showStep(step + 1);
+      return;
+    }
     const body = JSON.stringify(data);
     if (new Blob([body]).size > 8 * 1024 * 1024) throw new Error("Request exceeds 8 MiB including file encoding.");
     const response = await fetch(`/api/actions/${action}`, {method: "POST",
@@ -454,6 +521,12 @@ async function submitAction(action, confirmed) {
     message.textContent = "";
     displayResult(action, result, data);
   } catch (error) {
+    if (error.field) {
+      const page = error.field.closest(".step-fields");
+      if (page.hidden) showStep([...fields.children].indexOf(page));
+      error.field.setAttribute("aria-invalid", "true");
+      error.field.setAttribute("aria-describedby", "action-message");
+    }
     message.textContent = error.message;
     if (confirmed) {
       form.hidden = false;
@@ -462,6 +535,7 @@ async function submitAction(action, confirmed) {
   } finally {
     for (const control of controls) control.disabled = false;
     pending = false;
+    fields.querySelector('[aria-invalid="true"]')?.focus();
   }
 }
 
@@ -522,8 +596,7 @@ form.onsubmit = event => {
   for (const control of fields.children[step].querySelectorAll("input, select")) {
     if (!control.reportValidity()) return;
   }
-  if (step + 1 < fields.children.length) showStep(step + 1);
-  else submitAction(activeAction);
+  submitAction(activeAction);
 };
 form.oninput = clearResult;
 find("#back").onclick = () => showStep(step - 1);
