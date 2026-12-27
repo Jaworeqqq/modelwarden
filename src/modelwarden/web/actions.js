@@ -2,7 +2,7 @@
 
 const operations = [
   ["Evaluation", "evaluate", "Evaluate responses", "Run evaluation", "dataset replay|gate|save", "One replay or example data"],
-  ["Evaluation", "build-mock", "Create mock responses", "Use in evaluation", "dataset|mock", "Build a synthetic replay and export JSON"],
+  ["Evaluation", "build-mock", "Create mock responses", "Use in evaluation", "dataset before? after?|mock", "Import, edit and compare mock JSON replays"],
   ["Evaluation", "compare", "Compare two runs", "Compare runs", "dataset|before after|profile?", "Regressions and improvements"],
   ["Evaluation", "build-policy", "Create a policy", "Download TOML", "dataset profile?|thresholds", "Import, edit or export TOML and preview impact on saved runs"],
   ["Evaluation", "review", "Review a policy", "Review policy", "dataset|before after|profile", "Two replays and a TOML policy"],
@@ -27,7 +27,7 @@ const output = find("#action-output"), message = find("#action-message");
 const categories = find("#category-select"), searchTasks = find("#task-search");
 let builtins = [], datasetTotals = {}, pending = false, downloads = [], step = 0, activeAction;
 const stepNames = {
-  mock: "Mock responses",
+  "dataset before? after?": "Dataset and replays", mock: "Mock responses",
   "dataset replay": "Input data", dataset: "Dataset", "dataset profile?": "Dataset and policy", replay: "Responses", gate: "Pass criteria",
   save: "Review", "before after": "Two runs", profile: "Review and policy", "profile?": "Review", thresholds: "Policy settings",
   pack: "Control pack", "before? after? holdout?": "Optional checks", archive: "Bundle", digest: "Trusted digest"
@@ -181,9 +181,15 @@ function addField(key, action) {
     const log = action.endsWith("pack") ? "decision log" : "replay";
     const titles = {before: `Earlier ${log}`, after: `Later ${log}`, profile: "Policy profile", replay: "Model responses · replay",
       cases: "Cases", archive: "Evidence bundle", pack: "Control pack", holdout: "Holdout pack"};
+    const mock = action === "build-mock";
+    if (mock) {
+      titles.before = "Variant A · original mock";
+      titles.after = "Variant B · editable mock";
+    }
     const upload = fileField(name, titles[name], extension, !key.endsWith("?"));
-    if (name === "profile" && action === "build-policy") {
-      const remove = element("button", "Remove profile");
+    if (mock || (name === "profile" && action === "build-policy")) {
+      const label = mock ? (name === "before" ? "variant A" : "variant B") : "profile";
+      const remove = element("button", `Remove ${label}`);
       remove.type = "button";
       remove.hidden = true;
       upload.onchange = () => { remove.hidden = !upload.files.length; };
@@ -363,13 +369,83 @@ function useDataset(dataset) {
   toggle(form.elements.sample, false);
 }
 
-function configureMock({report, dataset}) {
+function readMock(raw) {
+  if (!raw) return null;
+  return JSON.parse(raw.replace(/^\uFEFF/, ""), (_, value, context) => {
+    if (typeof value !== "number" || Number.isSafeInteger(value)) return value;
+    if (context?.source && JSON.rawJSON) return JSON.rawJSON(context.source);
+    if (!Number.isFinite(value) || Number.isInteger(value)) {
+      throw new Error("This browser cannot preserve a large number in the mock replay.");
+    }
+    return value;
+  });
+}
+
+function mockChanges(page, cases, choices, answers, selectCase) {
+  const section = element("section", null, "mock-changes");
+  section.hidden = true;
+  const count = element("strong");
+  count.setAttribute("role", "status");
+  const variants = element("div", null, "meta");
+  const grid = element("div", null, "scroll");
+  section.append(count, variants, grid);
+  page.append(section);
+  function details(label, content) {
+    const view = element("details");
+    view.append(element("summary", label), element("pre", content));
+    return view;
+  }
+  function ordered(_, value) {
+    if (!value || typeof value !== "object" || Array.isArray(value) || JSON.isRawJSON?.(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  }
+  return (reference, baseline, draft) => {
+    if (!reference) return;
+    section.hidden = false;
+    variants.textContent = `A: ${reference.model} · B: ${draft.model || "Unnamed"}`;
+    const rows = [];
+    let added = 0, removed = 0;
+    for (const [index, {id}] of cases.entries()) {
+      const earlier = baseline.get(id) ?? "missing";
+      const later = answers.get(id) ?? "missing";
+      let left = choices[earlier], right = choices[later];
+      if (earlier === later) {
+        const first = reference.responses[id], second = draft.responses[id];
+        if (first === second) continue;
+        const original = JSON.stringify(first, ordered, 2), updated = JSON.stringify(second, ordered, 2);
+        if (original === updated) continue;
+        left = details(left, original);
+        right = details(right, updated);
+      }
+      if (earlier === "missing") added++;
+      if (later === "missing") removed++;
+      const jump = element("button", id);
+      jump.type = "button";
+      jump.title = `Edit ${id}`;
+      jump.onclick = () => selectCase(index);
+      rows.push([jump, left, right]);
+    }
+    const modified = rows.length - added - removed;
+    count.textContent = rows.length ? `${added} added · ${modified} changed · ${removed} removed` : "No response changes";
+    if (rows.length) table(grid, ["Case ID", "Variant A", "Variant B"], rows);
+    else grid.replaceChildren();
+  };
+}
+
+function configureMock({report, dataset, before, after}, submitted = {}) {
   const page = fields.lastElementChild;
-  if (page.dataset.digest === report.dataset_sha256) return;
+  const first = form.elements.before.files[0], second = form.elements.after.files[0];
+  if (page.dataset.digest === report.dataset_sha256 && page.firstFile === first && page.secondFile === second) return;
+  let reference = readMock(submitted.before);
+  const initial = readMock(submitted.after) ?? reference;
+  page.firstFile = first;
+  page.secondFile = second;
   page.dataset.digest = report.dataset_sha256;
   page.replaceChildren();
   page.classList.add("mock-editor");
   const {cases} = dataset;
+  let baseline = new Map(Object.entries(before ?? {}));
+  const initialChoices = after ?? before ?? {};
   const answers = new Map();
   const scope = element("div", null, "line");
   const progress = element("span", null, "meta");
@@ -377,7 +453,7 @@ function configureMock({report, dataset}) {
   scope.append(element("strong", report.dataset), badge("Mock"), progress);
   page.append(scope);
   const model = field("Mock model name", "mockModel");
-  model.value = "mock-example";
+  model.value = initial?.model ?? "mock-example";
   model.pattern = ".*\\S.*";
   const picker = field("Test case", "mockCase", "select");
   const options = document.createDocumentFragment();
@@ -422,9 +498,31 @@ function configureMock({report, dataset}) {
       if (!answers.has(item.id)) setAnswer(index, item.expected);
     });
     showCase();
+    refreshChanges();
     answer.focus();
   });
+  if (initial) {
+    command("Reset edits", () => {
+      model.value = initial.model;
+      loadAnswers();
+      showCase();
+      refreshChanges();
+      answer.focus();
+    });
+  }
   page.append(tools);
+  const renderChanges = mockChanges(page, cases, choices, answers, index => {
+    picker.selectedIndex = index;
+    showCase();
+    answer.focus();
+  });
+  function refreshChanges() {
+    if (reference) renderChanges(reference, baseline, replay());
+  }
+  model.onchange = refreshChanges;
+  function loadAnswers() {
+    cases.forEach(({id}, index) => setAnswer(index, initialChoices[id] ?? "missing"));
+  }
   function setAnswer(index, value) {
     const {id} = cases[index];
     if (value === "missing") answers.delete(id);
@@ -445,25 +543,54 @@ function configureMock({report, dataset}) {
   answer.onchange = () => {
     setAnswer(picker.selectedIndex, answer.value);
     showCase();
+    refreshChanges();
   };
+  if (initial) loadAnswers();
   showCase();
+  refreshChanges();
 
   function replay() {
     const responses = {};
     for (const {id} of cases) {
       const value = answers.get(id);
       if (!value) continue;
+      if (initialChoices[id] === value) {
+        responses[id] = initial.responses[id];
+        continue;
+      }
       responses[id] = {
         finish_reason: value === "interrupted" ? "length" : "stop",
         text: value === "invalid" ? "invalid" : value === "interrupted" ? "" : JSON.stringify({label: value})
       };
     }
-    const data = {schema_version: report.schema_version, dataset: report.dataset,
-      model: model.value.trim(), source: "mock", responses};
+    const data = {schema_version: report.schema_version, dataset: report.dataset, ...initial,
+      model: model.value === initial?.model ? initial.model : model.value.trim(), source: "mock", responses};
     if (report.schema_version === 2) data.dataset_sha256 = report.dataset_sha256;
     return data;
   }
-  const filename = `${report.dataset}-mock.json`;
+  const filename = `${report.dataset}-mock${initial ? "-edited" : ""}.json`;
+  const snapshot = command("Set as variant A", () => {
+    if (!model.reportValidity()) return;
+    reference = replay();
+    baseline = new Map(answers);
+    snapshot.hidden = true;
+    compare.hidden = false;
+    refreshChanges();
+    answer.focus();
+  });
+  snapshot.hidden = !!reference;
+  const compare = command("Compare variants", () => {
+    if (!model.reportValidity()) return;
+    const draft = replay();
+    const files = form.elements.before.files;
+    chooseAction("compare");
+    selectDataset(dataset);
+    if (first) form.elements.before.files = files;
+    else attachJSON(form.elements.before, `${report.dataset}-a.json`, reference);
+    attachJSON(form.elements.after, `${report.dataset}-b.json`, draft);
+    submitAction("compare");
+  });
+  compare.hidden = !reference;
   command("Download replay JSON", () => {
     if (!model.reportValidity()) return;
     clearResult();
@@ -1179,6 +1306,9 @@ function checkJSON(text, key, lines) {
       throw new Error("The replay needs a model name.");
     }
     checkReplayDataset(record);
+    if (activeAction === "build-mock" && record.source !== "mock") {
+      throw new Error("Only replays with source set to mock can be edited.");
+    }
     if (activeAction === "evaluate") {
       form.elements.replay.dataset.count = Object.keys(record.responses).length;
       form.elements.replay.dataset.source = record.source ?? "unspecified";
@@ -1287,10 +1417,17 @@ async function submitAction(action, confirmed) {
     if (!response.ok) {
       const error = new Error(result.error);
       if (action === "build-policy" && error.message.startsWith("Profile:")) error.field = form.elements.profile;
+      if (action === "build-mock") {
+        const match = /^(Before|After): (.*)/s.exec(error.message);
+        if (match) {
+          error.field = form.elements[match[1].toLowerCase()];
+          error.message = `${error.field.files[0].name}: ${match[2]}`;
+        }
+      }
       throw error;
     }
     if (datasetStep) {
-      if (action === "build-mock") configureMock(result);
+      if (action === "build-mock") configureMock(result, data);
       else configurePolicy(result);
       showStep(step + 1);
       return;

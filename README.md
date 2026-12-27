@@ -484,6 +484,29 @@ download the cases before leaving the task to keep a local copy.
 These synthetic responses exercise the scoring and reporting workflow. A perfect
 score from filling expected labels is not evidence about a model's behavior.
 
+**Edit and compare mock replays.** Open **Create mock responses** and upload
+[colors.jsonl](examples/colors.jsonl). Choose [colors-replay.json](examples/colors-replay.json)
+as **Variant A** and [colors-incomplete.json](examples/colors-incomplete.json)
+as **Variant B**. Both must explicitly declare `"source": "mock"` and match the
+selected dataset. **Check dataset** validates the files locally without scoring
+the responses or saving a run.
+
+1. The table shows one removal: `restricted-a` was `withheld` in A and is
+  missing in B. Select the case ID and choose `blue`. The removal becomes a
+  change. The table compares response objects, not scores. Expand matching
+  labels to see differences in text, finish reason or other fields.
+2. **Reset edits** restores the imported draft. **Download replay JSON** exports
+  the current draft, preserving untouched responses and execution metadata.
+  Changing a choice replaces that response with a synthetic one.
+3. **Compare variants** opens **Compare two runs** with A first and the draft
+  second. Review the order and select **Compare runs** to score both. With the
+  `blue` edit, expect one regression from correct to unexpected answer.
+  **Use in evaluation** instead takes only the draft to the pass criteria.
+
+With only A, the draft starts as a copy of A. With only B or no imports,
+choose **Set as variant A** to freeze the current draft before editing further.
+Download the draft before switching tasks to keep an editable copy.
+
 **Create a policy.** In **All tasks**, choose **Create a policy**. Pick a
 built-in dataset or upload JSON or JSONL, then select **Check dataset**. The
 local dashboard validates the cases and sets the ranges for the numeric fields.
@@ -550,7 +573,7 @@ policy, failed numeric checks appear first with the required and actual values.
 
 | Actions | Available offline |
 | --- | --- |
-| Evaluation | Create mock responses, score a replay, compare two replays, create, export or review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
+| Evaluation | Create, import and edit mock responses, preview changes, score a replay, compare two replays, create, export or review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
 | Data and packs | Create, edit, validate or export JSON and JSONL datasets, validate a control pack with optional logs and holdout, or review two decision logs. |
 | History | Filter trends by model, pin or unpin a baseline, preview and confirm removal of unpinned runs. Pinning never replaces an existing name. |
 | Evidence | Create a ZIP from a saved run or verify a ZIP against its manifest and an optional trusted SHA-256 digest. |

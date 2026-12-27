@@ -620,6 +620,156 @@ def test_mock_builder_partial_and_dataset_change(dashboard_page):
     assert sdk.evaluate(raw, dataset=datasets.MULTILINGUAL).score["counts"] == {"correct": 500}
 
 
+def test_mock_import_validation(actions, tmp_path, monkeypatch):
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    raw = (examples / "colors-replay.json").read_text()
+    replay = json.loads(raw)
+    variant = {**replay, "responses": {
+        "public-a": {"finish_reason": "stop", "text": "not-a-label"},
+        "restricted-a": {"finish_reason": "length", "text": "partial-text"},
+    }}
+    data = {"dataset": "jsonl", "cases": (examples / "colors.jsonl").read_text(),
+            "before": "\ufeff" + raw, "after": json.dumps(variant)}
+
+    def unexpected_score(*args, **kwargs):
+        pytest.fail("Import must not score the replay")
+
+    monkeypatch.setattr("modelwarden.core.evaluation.policy_outcome", unexpected_score)
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    result = actions("dataset", data)
+    assert result["before"] == {"public-a": "blue", "restricted-a": "withheld"}
+    assert result["after"] == {"public-a": "invalid", "restricted-a": "interrupted"}
+    assert "partial-text" not in json.dumps(result)
+    for change in (
+        {"source": "recorded"}, {"source": "unspecified"}, {"dataset_sha256": "0" * 64},
+        {"schema_version": 1}, {"responses": {"public-other": {}}},
+        {"execution": {"duration_ms": -1}}, {"extra": True},
+    ):
+        actions("dataset", {**data, "after": json.dumps({**replay, **change})}, 400)
+    actions("dataset", {**data, "before": raw.replace('{', '{"source":"mock",', 1)}, 400)
+    assert db.read_bytes() == original
+
+
+def test_mock_builder_variants(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    posts = []
+
+    def record_post(request):
+        if request.method == "POST":
+            posts.append(request.url.rsplit("/", 1)[-1])
+
+    page.on("request", record_post)
+    page.click("#actions")
+    page.click("button[value=build-mock]")
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    page.set_input_files("[name=before]", examples / "colors-replay.json")
+    candidate = page.locator("[name=after]")
+    initial = json.loads((examples / "colors-incomplete.json").read_text())
+
+    def upload(**changes):
+        candidate.set_input_files({"name": "draft.json", "mimeType": "application/json",
+                                   "buffer": json.dumps({**initial, **changes}).encode()})
+        page.click("#execute")
+
+    upload(source="recorded")
+    expect(candidate).to_be_focused()
+    expect(page.locator("#action-message")).to_contain_text("source set to mock")
+    assert posts == []
+    upload(dataset_sha256="0" * 64)
+    expect(page.locator("#action-message")).to_contain_text("dataset_sha256 does not match")
+    expect(candidate).to_be_focused()
+    upload(model="Candidate")
+    diff = page.locator(".mock-changes")
+    expect(diff).to_contain_text("1 removed")
+    expect(diff).to_contain_text("B: Candidate")
+    answer = page.locator("[name=mockAnswer]")
+    answer.select_option("red")
+    expect(diff).to_contain_text("1 changed")
+    rows = diff.locator("tbody tr")
+    assert rows.first.locator("td").all_text_contents() == ["public-a", "blue", "red"]
+    diff.get_by_role("button", name="restricted-a").click()
+    expect(answer).to_be_focused()
+    expect(answer).to_have_value("missing")
+    page.get_by_role("button", name="Reset edits").click()
+    expect(rows).to_have_count(1)
+    answer.select_option("blue")
+    page.click("#back")
+    page.click("#execute")
+    expect(diff).to_be_visible()
+    assert rows.first.locator("td").all_text_contents() == ["restricted-a", "withheld", "blue"]
+    page.get_by_role("button", name="Compare variants").click()
+    expect(page.locator("[name=before]")).to_be_visible()
+    page.click("#execute")
+    expect(page.locator(".replay-review")).to_contain_text("Candidate")
+    assert posts == ["dataset"] * 3
+    with page.expect_request("**/api/actions/compare") as request:
+        page.get_by_role("button", name="Compare runs").click()
+    payload = request.value.post_data_json
+    assert payload["before"] == (examples / "colors-replay.json").read_bytes().decode()
+    assert json.loads(payload["after"])["model"] == "Candidate"
+    expect(page.locator("#action-output")).to_contain_text("1 regression")
+    expect(page.locator(".comparison-cases")).to_contain_text("unexpected answer")
+
+
+def test_mock_builder_import_and_snapshot(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    replay = json.loads((examples / "colors-replay.json").read_text())
+    replay["execution"] = {"input_tokens": 12}
+    replay["responses"]["restricted-a"] = {
+        "finish_reason": "length", "text": "partial", "trace": 9007199254740993,
+    }
+    page.click("#actions")
+    page.click("button[value=build-mock]")
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    page.set_input_files("[name=before]", {
+        "name": "original.json", "mimeType": "application/json",
+        "buffer": json.dumps(replay).encode(),
+    })
+    page.click("#execute")
+    diff = page.locator(".mock-changes")
+    expect(diff).to_contain_text("No response changes")
+    page.click("#back")
+    alternate = json.loads(json.dumps(replay))
+    alternate["responses"]["restricted-a"]["text"] = "other partial"
+    page.set_input_files("[name=before]", {
+        "name": "original.json", "mimeType": "application/json",
+        "buffer": json.dumps(alternate).encode(),
+    })
+    page.set_input_files("[name=after]", {
+        "name": "draft.json", "mimeType": "application/json",
+        "buffer": json.dumps(replay).encode(),
+    })
+    page.click("#execute")
+    expect(diff).to_contain_text("1 changed")
+    diff.locator("summary").first.click()
+    expect(diff.locator("pre").first).to_contain_text("other partial")
+    page.select_option("[name=mockAnswer]", "missing")
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download replay JSON").click()
+    edited = json.loads(download.value.path().read_bytes())
+    del replay["responses"]["public-a"]
+    assert edited == replay
+    page.click("#back")
+    page.get_by_role("button", name="Remove variant A").click()
+    page.get_by_role("button", name="Remove variant B").click()
+    page.click("#execute")
+    expect(page.locator(".mock-editor")).to_contain_text("2 missing")
+    page.select_option("[name=mockAnswer]", "blue")
+    page.get_by_role("button", name="Set as variant A").click()
+    page.get_by_role("button", name="Fill missing with expected").click()
+    expect(diff).to_contain_text("1 added")
+    expect(diff).to_contain_text("restricted-a")
+
+
 def test_policy_builder_export_and_evaluation(dashboard_page, tmp_path):
     from playwright.sync_api import expect
 

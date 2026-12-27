@@ -16,7 +16,7 @@ _FIELDS = {
     "review": "dataset cases before after profile",
     "consistency": "dataset cases before after",
     "breakdown": "dataset cases replay",
-    "dataset": "dataset cases profile",
+    "dataset": "dataset cases profile before after",
     "impact": "dataset cases profile",
     "stream": "cases replay",
     "validate-pack": "pack before after holdout",
@@ -133,6 +133,12 @@ def _run(path: Path, action: str, data: dict, work: Path) -> dict:
         return _impact(path, selected, data["profile"])
     if action == "dataset":
         result = _result(datasets.describe(selected), "Valid", dataset=selected.document())
+        for key in ("before", "after"):
+            if key in data:
+                try:
+                    result[key] = evaluation.mock_answers(data[key], selected)
+                except ValueError as error:
+                    raise ValueError(f"{key.capitalize()}: {error}") from error
         if "profile" in data:
             try:
                 result["profile"] = evaluation.load_profile(data["profile"], selected)
