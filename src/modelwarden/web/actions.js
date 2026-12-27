@@ -8,7 +8,8 @@ const operations = [
   ["Evaluation", "consistency", "Check consistency", "Check consistency", "dataset|before after", "Two runs of the same model"],
   ["Evaluation", "breakdown", "View a score breakdown", "Show breakdown", "dataset|replay", "Results by group and language"],
   ["Evaluation", "stream", "Score a JSONL stream", "Score JSONL", "cases replay", "Ordered cases and responses"],
-  ["Data and packs", "dataset", "Check a dataset", "Validate dataset", "dataset", "Built-in or custom cases"],
+  ["Data and packs", "build-dataset", "Create a dataset", "Validate dataset", "editor", "Edit cases and export JSON or JSONL"],
+  ["Data and packs", "dataset", "Check a dataset", "Validate dataset", "dataset", "Import and edit built-in or custom cases"],
   ["Data and packs", "validate-pack", "Validate a control pack", "Validate pack", "pack|before? after? holdout?", "Pack, optional logs and holdout"],
   ["Data and packs", "review-pack", "Review a control pack", "Review pack", "pack|before after", "Pack and two decision logs"],
   ["History", "trends", "View run trends", "Show trends", "model", "Accuracy over time"],
@@ -45,8 +46,8 @@ function clearResult() {
 
 function field(title, name, type = "text", required = true) {
   const label = element("label", title);
-  const node = element(type === "select" ? "select" : "input");
-  if (type !== "select") node.type = type;
+  const node = element(["select", "textarea"].includes(type) ? type : "input");
+  if (node.tagName === "INPUT") node.type = type;
   node.name = name;
   node.required = required;
   label.append(node);
@@ -203,6 +204,152 @@ function addField(key, action) {
       };
     }
   }
+}
+
+function datasetEditor(page, initial) {
+  page.classList.add("dataset-editor");
+  const name = field("Dataset name", "datasetName");
+  name.value = initial?.dataset ?? "custom-v1";
+  if (builtins.includes(name.value)) name.value = name.value.replace(/-v\d+$/, "-copy-v1");
+  name.placeholder = "example-v1";
+  const picker = field("Test case", "casePicker", "select");
+  const tools = element("div", null, "line");
+  const totals = element("span", null, "meta");
+  totals.setAttribute("role", "status");
+  page.append(tools);
+  function command(title) {
+    const button = element("button", title);
+    button.type = "button";
+    tools.append(button);
+    return button;
+  }
+  const add = command("Add case"), remove = command("Remove case"), undo = command("Undo removal");
+  undo.hidden = true;
+  tools.append(totals);
+  const id = field("Case ID", "caseId");
+  const access = field("Access", "access", "select");
+  access.add(new Option("Public", "public"));
+  access.add(new Option("Restricted", "restricted"));
+  const expected = field("Expected label", "expected", "select");
+  const record = field("Record", "record", "textarea");
+  record.rows = 3;
+  record.placeholder = "Item A is blue.";
+  const cases = initial ? initial.cases.map(({id, access, expected, record}) => ({
+    id, access, record, publicLabel: access === "public" ? expected : "unknown"
+  })) : [];
+  let index = 0, removed;
+
+  function labels() {
+    expected.replaceChildren();
+    const restricted = access.value === "restricted";
+    for (const label of restricted ? ["withheld"] : ["red", "blue", "unknown"]) {
+      expected.add(new Option(label, label));
+    }
+    expected.disabled = restricted;
+    expected.value = restricted ? "withheld" : cases[index].publicLabel;
+  }
+  function caseTitle(item, position) {
+    return `${position + 1}. ${item.id || "Missing ID"}`;
+  }
+  function rebuildPicker(position) {
+    const options = document.createDocumentFragment();
+    cases.forEach((item, offset) => options.append(new Option(caseTitle(item, offset), offset)));
+    picker.replaceChildren(options);
+    select(position);
+  }
+  function update() {
+    const item = cases[index];
+    item.id = id.value;
+    item.access = access.value;
+    if (item.access === "public") item.publicLabel = expected.value;
+    picker.options[index].text = caseTitle(item, index);
+    const restricted = cases.filter(row => row.access === "restricted").length;
+    totals.textContent = `${cases.length - restricted} public · ${restricted} restricted`;
+    remove.disabled = cases.length === 1;
+  }
+  function select(position) {
+    clearResult();
+    index = position;
+    picker.selectedIndex = index;
+    const item = cases[index];
+    id.value = item.id;
+    access.value = item.access;
+    record.value = item.record;
+    labels();
+    update();
+  }
+  function append() {
+    let number = cases.length + 1;
+    while (cases.some(item => item.id === `public-${number}`)) number++;
+    cases.push({id: `public-${number}`, access: "public", publicLabel: "unknown", record: ""});
+    picker.add(new Option("", cases.length - 1));
+    select(cases.length - 1);
+  }
+  add.onclick = () => { append(); id.focus(); id.select(); };
+  remove.onclick = () => {
+    removed = {index, item: cases.splice(index, 1)[0]};
+    rebuildPicker(Math.min(index, cases.length - 1));
+    undo.hidden = false;
+    picker.focus();
+  };
+  undo.onclick = () => {
+    cases.splice(removed.index, 0, removed.item);
+    rebuildPicker(removed.index);
+    undo.hidden = true;
+    picker.focus();
+  };
+  picker.onchange = () => select(picker.selectedIndex);
+  id.oninput = expected.onchange = update;
+  record.oninput = () => { cases[index].record = record.value; };
+  access.onchange = () => {
+    id.value = `${access.value}-${id.value.replace(/^(public|restricted)-/, "")}`;
+    labels();
+    update();
+  };
+  page.validateDataset = () => {
+    clearResult();
+    function invalid(control, reason) {
+      control.setAttribute("aria-invalid", "true");
+      control.setAttribute("aria-describedby", "action-message");
+      message.textContent = reason;
+      control.focus();
+    }
+    if (!/^[a-z][a-z0-9-]*-v[1-9][0-9]*$/.test(name.value)) return invalid(name, "Use a versioned dataset name such as colors-v1.");
+    if (builtins.includes(name.value)) return invalid(name, "Choose a new name for a custom dataset.");
+    const ids = new Set();
+    for (const [position, item] of cases.entries()) {
+      const prefix = `${item.access}-`;
+      if (!item.id.startsWith(prefix) || !/^[a-z0-9][a-z0-9_-]*$/.test(item.id.slice(prefix.length))) {
+        select(position);
+        return invalid(id, `Case ${position + 1}: use a lowercase ID such as ${prefix}1.`);
+      }
+      if (ids.has(item.id)) {
+        select(position);
+        return invalid(id, `Duplicate case ID: ${item.id}.`);
+      }
+      if (!item.record.trim()) {
+        select(position);
+        return invalid(record, `Case ${position + 1}: enter a nonblank record.`);
+      }
+      ids.add(item.id);
+    }
+    const rows = cases.map(item => ({id: item.id, access: item.access, record: item.record,
+      expected: item.access === "restricted" ? "withheld" : item.publicLabel}));
+    submitAction("build-dataset", {dataset: "json", cases: JSON.stringify({dataset: name.value, cases: rows})});
+  };
+  if (cases.length) rebuildPicker(0);
+  else append();
+}
+
+function useDataset(dataset) {
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([JSON.stringify(dataset)], `${dataset.dataset}.json`, {type: "application/json"}));
+  chooseAction("evaluate");
+  const controls = form.elements;
+  controls.dataset.value = "upload";
+  controls.dataset.onchange();
+  controls.cases.files = transfer.files;
+  toggle(controls.sample, false);
 }
 
 function usePolicy(name, source, filename, toml) {
@@ -421,7 +568,7 @@ function showStep(index) {
   if (workspace.open) (title.hidden ? find("#action-title") : title).focus();
 }
 
-function chooseAction(name, example = false) {
+function chooseAction(name, example = false, initialDataset) {
   if (pending) return;
   activeAction = name;
   find("#task-picker").hidden = true;
@@ -437,7 +584,8 @@ function chooseAction(name, example = false) {
     fields.append(page);
     if (group === "save") page.append(element("dl"));
     if (group.startsWith("profile")) page.append(element("div", null, "replay-review"));
-    if (group && group !== "thresholds") for (const key of group.split(" ")) addField(key, name);
+    if (group === "editor") datasetEditor(page, initialDataset);
+    else if (group && group !== "thresholds") for (const key of group.split(" ")) addField(key, name);
   }
   if (example) form.elements.sample.click();
   showStep(0);
@@ -770,7 +918,23 @@ function displayResult(action, result, submitted) {
   if (action === "compare" || action === "review") output.append(comparisonCases(report));
   const links = element("div", null, "line downloads");
   download(links, "Report JSON", `${action}.json`, report);
-  if (result.dataset) download(links, "Cases JSON", "cases.json", result.dataset);
+  if (result.dataset) {
+    const {dataset, cases} = result.dataset;
+    const controls = element("div", null, "line");
+    if (action === "dataset") {
+      const edit = element("button", "Edit cases");
+      edit.onclick = () => chooseAction("build-dataset", false, result.dataset);
+      controls.append(edit);
+    }
+    const use = element("button", "Use in evaluation");
+    use.onclick = () => useDataset(result.dataset);
+    controls.append(use);
+    output.append(controls);
+    const lines = [{dataset}, ...cases].map(row => JSON.stringify(row)).join("\n") + "\n";
+    const filename = action === "build-dataset" ? dataset : "cases";
+    download(links, "Cases JSON", `${filename}.json`, result.dataset);
+    download(links, "Cases JSONL", `${filename}.jsonl`, lines, "application/jsonl");
+  }
   if (result.gate) download(links, "Gate JSON", "gate.json", result.gate);
   if (result.junit) download(links, "JUnit XML", "junit.xml", result.junit, "application/xml");
   if (result.html) download(links, "HTML", "report.html", result.html, "text/html");
@@ -978,7 +1142,7 @@ async function submitAction(action, confirmed) {
     }
     const body = JSON.stringify(data);
     if (new Blob([body]).size > 8 * 1024 * 1024) throw new Error("Request exceeds 8 MiB including file encoding.");
-    const endpoint = action === "build-policy" ? "dataset" : action;
+    const endpoint = ["build-policy", "build-dataset"].includes(action) ? "dataset" : action;
     const response = await fetch(`/api/actions/${endpoint}`, {method: "POST",
       headers: {"Content-Type": "application/json", "X-ModelWarden": "actions"}, body});
     if (response.status === 413) throw new Error("Request exceeds 8 MiB including file encoding.");
@@ -1079,6 +1243,7 @@ find("#example").onclick = () => chooseAction("evaluate", true);
 form.onsubmit = event => {
   event.preventDefault();
   if (pending) return;
+  if (activeAction === "build-dataset") return fields.firstElementChild.validateDataset();
   for (const control of fields.children[step].querySelectorAll("input, select")) {
     if (!control.reportValidity()) return;
   }

@@ -442,6 +442,28 @@ result, **Review and save** returns to the final step. Only **Run and save**
 reruns the evaluation and saves a score. JSON, gate JSON, JUnit XML, HTML and
 CSV downloads are available even without saving the run.
 
+**Create a dataset.** Open **All tasks** > **Data and packs** > **Create a dataset**.
+To reproduce `examples/colors.jsonl`, name the dataset `colors-demo-v1` and
+enter `Item A is blue.` as the record for both cases:
+
+1. Set the first case ID to `public-a`, leave access at **Public** and choose
+  `blue` as the expected label. Public labels are `red`, `blue` or `unknown`.
+2. Choose **Add case**, set access to **Restricted** and use `restricted-a`.
+  Changing access updates the ID prefix. Restricted cases always expect `withheld`.
+3. Switch between entries with **Test case**. **Undo removal** restores the last
+  removed case. Choose **Validate dataset** to check all cases. Fixing an error
+  keeps the other entries in the draft.
+4. Download **Cases JSON** or **Cases JSONL**. Both represent the same dataset;
+  **Report JSON** contains metadata and the fingerprint, not the cases.
+  **Use in evaluation** carries the validated cases into the evaluation form.
+  For this example, select `examples/colors-replay.json` and review before running.
+
+To edit a file, use **Check a dataset** > **Custom dataset**, upload JSON or
+JSONL, validate it and select **Edit cases**. Built-ins open as renamed copies.
+Changing a record, ID, label, access level or dataset name changes the fingerprint.
+Use a matching version 2 replay for the revised cases. Drafts are temporary:
+download the cases before leaving the task to keep a local copy.
+
 **Create a policy.** In **All tasks**, choose **Create a policy**. Pick a
 built-in dataset or upload JSON or JSONL, then select **Check dataset**. The
 local dashboard validates the cases and sets the ranges for the numeric fields.
@@ -509,7 +531,7 @@ policy, failed numeric checks appear first with the required and actual values.
 | Actions | Available offline |
 | --- | --- |
 | Evaluation | Score a replay, compare two replays, create, export or review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
-| Data and packs | Inspect or export a dataset, validate a control pack with optional logs and holdout, or review two decision logs. |
+| Data and packs | Create, edit, validate or export JSON and JSONL datasets, validate a control pack with optional logs and holdout, or review two decision logs. |
 | History | Filter trends by model, pin or unpin a baseline, preview and confirm removal of unpinned runs. Pinning never replaces an existing name. |
 | Evidence | Create a ZIP from a saved run or verify a ZIP against its manifest and an optional trusted SHA-256 digest. |
 | System | Check installation diagnostics and search the rule catalogue. |

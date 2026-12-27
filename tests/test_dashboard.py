@@ -394,6 +394,123 @@ def test_compare_equal_scores(dashboard_page):
     ])
 
 
+def test_dataset_builder_export(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.click("#actions")
+    page.fill("#task-search", "Create a dataset")
+    page.click("button[value=build-dataset]")
+    page.fill("[name=datasetName]", "items-v2")
+    record = 'Item A is "blue".\nSecond line.'
+    page.fill("textarea", record)
+    page.select_option("[name=expected]", "blue")
+    page.get_by_role("button", name="Add case").click()
+    page.fill("textarea", "Internal record")
+    page.select_option("[name=access]", "restricted")
+    expect(page.locator("[name=caseId]")).to_have_value("restricted-2")
+    expect(page.locator("[name=expected]")).to_be_disabled()
+    expect(page.locator("[name=expected]")).to_have_value("withheld")
+    page.select_option("[name=casePicker]", index=0)
+    expect(page.locator("textarea")).to_have_value(record)
+    page.select_option("[name=access]", "restricted")
+    page.select_option("[name=access]", "public")
+    expect(page.locator("[name=expected]")).to_have_value("blue")
+    page.click("#execute")
+    expected = datasets.Dataset("items-v2", (
+        datasets.Case("public-1", "public", record, "blue"),
+        datasets.Case("restricted-2", "restricted", "Internal record", "withheld"),
+    ))
+    expect(page.locator("#action-output")).to_contain_text(expected.digest)
+    for extension in ("json", "jsonl"):
+        with page.expect_download() as download:
+            page.get_by_role("link", name=f"Cases {extension.upper()}", exact=True).click()
+        assert download.value.suggested_filename == f"items-v2.{extension}"
+        path = tmp_path / download.value.suggested_filename
+        download.value.save_as(path)
+        assert datasets.load_dataset(path) == expected
+    page.get_by_role("button", name="Edit inputs").click()
+    expect(page.locator("textarea")).to_have_value(record)
+    page.fill("textarea", "Revised record")
+    expect(page.locator("#action-output a")).to_have_count(0)
+    page.click("#execute")
+    expect(page.locator("#action-output")).to_be_visible()
+    expect(page.locator("#action-output")).not_to_contain_text(expected.digest)
+
+
+def test_dataset_builder_corrections(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    posts = []
+    page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+    page.click("#actions")
+    page.select_option("#category-select", label="Data and packs")
+    page.click("button[value=build-dataset]")
+    name = page.locator("[name=datasetName]")
+    picker = page.locator("[name=casePicker]")
+    case_id = page.locator("[name=caseId]")
+    remove = page.get_by_role("button", name="Remove case")
+    expect(remove).to_be_disabled()
+    for invalid in ("unversioned", "label-policy-v1", "items-v0"):
+        name.fill(invalid)
+        page.click("#execute")
+        expect(name).to_be_focused()
+    name.fill("items-v1")
+    for text in ("first", "second"):
+        page.fill("textarea", text)
+        page.get_by_role("button", name="Add case").click()
+    picker.select_option(index=0)
+    remove.click()
+    expect(picker.locator("option")).to_have_text(["1. public-2", "2. public-3"])
+    page.get_by_role("button", name="Undo removal").click()
+    expect(picker.locator("option")).to_have_text(["1. public-1", "2. public-2", "3. public-3"])
+    expect(page.locator("textarea")).to_have_value("first")
+    page.click("#execute")
+    expect(picker).to_have_value("2")
+    expect(page.locator("textarea")).to_be_focused()
+    page.fill("textarea", "third")
+    for invalid in ("restricted-3", "public-!", "public-2"):
+        case_id.fill(invalid)
+        picker.select_option(index=0)
+        page.click("#execute")
+        expect(case_id).to_be_focused()
+        expect(case_id).to_have_value(invalid)
+    expect(page.locator("#action-message")).to_contain_text("Duplicate case ID")
+    assert not posts
+    case_id.fill("public-third")
+    page.click("#execute")
+    expect(page.locator("#action-output")).to_contain_text("Valid")
+    assert len(posts) == 1 and posts[0].endswith("/api/actions/dataset")
+
+
+def test_dataset_builder_import_and_evaluation(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    page.click("#actions")
+    page.fill("#task-search", "Check a dataset")
+    page.click("button[value=dataset]")
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    page.click("#execute")
+    page.get_by_role("button", name="Edit cases").click()
+    expect(page.locator("[name=datasetName]")).to_have_value("colors-demo-v1")
+    expect(page.locator("[name=casePicker] option")).to_have_count(2)
+    page.click("#execute")
+    page.get_by_role("button", name="Use in evaluation").click()
+    expect(page.locator("[name=sample]")).to_be_hidden()
+    page.set_input_files("[name=replay]", examples / "colors-replay.json")
+    page.click("#execute")
+    page.click("#execute")
+    expect(page.locator("#action-fields dl")).to_contain_text("colors-demo-v1.json")
+    page.get_by_role("button", name="Run evaluation").click()
+    expect(page.locator("#action-output")).to_contain_text("2/2 correct")
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.timeline(db, None, trends=False) == []
+
+
 def test_policy_builder_export_and_evaluation(dashboard_page, tmp_path):
     from playwright.sync_api import expect
 

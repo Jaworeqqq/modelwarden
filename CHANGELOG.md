@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- **Create a dataset** adds a case editor to the opt-in dashboard. Start with a
+  blank case or edit a validated dataset, check IDs and labels, then download
+  JSON or JSONL or use the result in an evaluation without re-uploading it.
 - **Preview impact** compares each compatible saved verdict with a draft policy
   using stored counts. Filter by PASS/FAIL transition and inspect missed limits
   without replaying responses, calling a model or modifying history.

@@ -27,6 +27,8 @@ The optional browser tests cover the first evaluation, changes to pass criteria,
 upload corrections, replay order, case filters at equal accuracy, policy review
 decisions, saved run filters, TOML profile import, editing, comparison,
 reset, download and reuse, and saved-versus-draft impact filters.
+Dataset editor tests check corrections, removal and undo, JSON and JSONL
+downloads through the core loader, and handoff to an unsaved evaluation.
 Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:
