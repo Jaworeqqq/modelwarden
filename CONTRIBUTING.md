@@ -25,7 +25,8 @@ It is informational; the bare test matrix remains independent of coverage.
 
 The optional browser tests cover the first evaluation, changes to pass criteria,
 upload corrections, replay order, case filters at equal accuracy, policy review
-decisions, saved run filters and TOML profile downloads and reuse.
+decisions, saved run filters, and TOML profile import, editing, comparison,
+reset, download and reuse.
 Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:

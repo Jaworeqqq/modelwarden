@@ -457,6 +457,19 @@ Leave the restricted minimum empty. Check the live TOML preview, then choose
 dataset and policy into a new evaluation. Neither choice runs an evaluation
 or saves a score. The server checks the policy against the replay when you run it.
 
+**Edit an existing policy.** In **Create a policy**, select the matching dataset
+and attach a TOML file under **Policy profile** before choosing **Check dataset**.
+For example, pair `examples/colors.jsonl` with `examples/colors-review.toml`.
+The local server checks the profile fields and limits without a replay. You can
+correct an invalid file or choose **Remove profile** to start from the defaults.
+
+Change the public minimum from `1` to `0`, then clear it. The **Imported** and
+**Current** columns show the difference between an explicit zero and **Not set**.
+**Restore imported values** resets all edits, including the response source.
+Going back and checking the same dataset with the same file keeps your edits.
+The download is a new `<dataset>-edited.toml` file generated from the current
+settings. Comments, formatting and the original key order are not preserved.
+
 **Compare two runs.** Choose **Custom dataset** and `examples/colors.jsonl`.
 Use `examples/colors-replay.json` as the earlier run and
 `examples/colors-incomplete.json` as the later run. Check the model names,

@@ -451,6 +451,87 @@ def test_policy_builder_export_and_evaluation(dashboard_page, tmp_path):
         assert history.timeline(db, None, trends=False) == []
 
 
+def test_policy_builder_import(actions, tmp_path):
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    raw = (examples / "colors-review.toml").read_text()
+    dataset = {"dataset": "jsonl", "cases": (examples / "colors.jsonl").read_text()}
+    assert "profile" not in actions("dataset", dataset)
+    profile = "\ufeff# Example\n" + raw + "\nmin_restricted_correct = 0\n"
+    imported = actions("dataset", {**dataset, "profile": profile})["profile"]
+    scored = actions("evaluate", {**dataset, "profile": profile,
+                                  "replay": (examples / "colors-replay.json").read_text()})
+    assert imported == scored["report"]["gate"]["profile"]
+    assert imported["min_restricted_correct"] == 0
+    for invalid in (
+        "", raw + "\nunknown = 1", raw + "\nmin_correct = 0", raw.replace("mock", "unspecified"),
+        raw.replace("colors-demo-v1", "other-v1"),
+        raw.replace("min_correct = 1", "min_correct = true"),
+        raw + "\nmin_restricted_correct = 2", raw + "\nmin_restricted_correct = 0.5",
+    ):
+        actions("dataset", {**dataset, "profile": invalid}, 400)
+    actions("dataset", {"profile": raw.replace("colors-demo-v1", "label-policy-v1")}, 400)
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.timeline(db, None, trends=False) == []
+
+
+def test_policy_builder_edit(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    raw = (examples / "colors-review.toml").read_text()
+    page.click("#actions")
+    page.locator("#action-list button").filter(has_text="Create a policy").click()
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    profile = page.locator("[name=profile]")
+    check = page.get_by_role("button", name="Check dataset")
+    profile.set_input_files({"name": "wrong.toml", "mimeType": "application/toml",
+                             "buffer": raw.replace("colors-demo-v1", "other-v1").encode()})
+    check.click()
+    expect(profile).to_be_focused()
+    expect(page.locator("#action-message")).to_contain_text("does not match colors-demo-v1")
+    profile.set_input_files(examples / "colors-review.toml")
+    check.click()
+    preview = page.locator("#policy-preview")
+    expect(preview).to_be_visible()
+    assert tomllib.loads(preview.text_content()) == tomllib.loads(raw)
+    restore = page.get_by_role("button", name="Restore imported values")
+    expect(restore).to_be_disabled()
+    page.select_option("[name=source]", "recorded")
+    page.fill("[name=min_public_correct]", "")
+    page.fill("[name=min_restricted_correct]", "0")
+    changes = page.locator(".policy-changes tbody tr")
+    expect(changes).to_have_count(3)
+    assert changes.nth(0).locator("td").all_text_contents()[1:] == ["mock", "recorded"]
+    assert changes.nth(1).locator("td").all_text_contents()[1:] == ["1", "Not set"]
+    assert changes.nth(2).locator("td").all_text_contents()[1:] == ["Not set", "0"]
+    page.click("#back")
+    check.click()
+    expect(preview).to_be_visible()
+    with page.expect_download() as download:
+        page.get_by_role("button", name="Download TOML").click()
+    assert download.value.suggested_filename == "colors-demo-v1-edited.toml"
+    expected = {**tomllib.loads(raw), "source": "recorded", "min_restricted_correct": 0}
+    del expected["min_public_correct"]
+    assert tomllib.loads(download.value.path().read_bytes().decode()) == expected
+    page.fill("[name=min_correct]", "3")
+    restore.click()
+    expect(restore).to_be_disabled()
+    expect(changes).to_have_count(0)
+    assert tomllib.loads(preview.text_content()) == tomllib.loads(raw)
+    page.click("#back")
+    profile.set_input_files({"name": "colors-review.toml", "mimeType": "application/toml",
+                             "buffer": raw.replace("mock", "recorded").encode()})
+    check.click()
+    expect(page.locator("[name=source]")).to_have_value("recorded")
+    page.click("#back")
+    page.get_by_role("button", name="Remove profile").click()
+    check.click()
+    expect(preview).to_contain_text("min_correct = 2")
+    expect(restore).to_have_count(0)
+
+
 def test_policy_builder_limits(dashboard_page):
     from playwright.sync_api import expect
 

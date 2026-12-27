@@ -16,7 +16,7 @@ _FIELDS = {
     "review": "dataset cases before after profile",
     "consistency": "dataset cases before after",
     "breakdown": "dataset cases replay",
-    "dataset": "dataset cases",
+    "dataset": "dataset cases profile",
     "stream": "cases replay",
     "validate-pack": "pack before after holdout",
     "review-pack": "pack before after",
@@ -111,7 +111,13 @@ def _run(path: Path, action: str, data: dict, work: Path) -> dict:
         return _result(report, report["status"])
     selected = datasets.resolve(dataset)
     if action == "dataset":
-        return _result(datasets.describe(selected), "Valid", dataset=selected.document())
+        result = _result(datasets.describe(selected), "Valid", dataset=selected.document())
+        if "profile" in data:
+            try:
+                result["profile"] = evaluation.load_profile(data["profile"], selected)
+            except ValueError as error:
+                raise ValueError(f"Profile: {error}") from error
+        return result
     if action == "evaluate":
         minimum = data.get("minimum")
         result = sdk._evaluate(data["replay"], selected, minimum, data.get("profile"))

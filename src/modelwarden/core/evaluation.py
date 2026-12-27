@@ -209,28 +209,54 @@ def observed(report: dict, key: str) -> int:
     return report["counts"].get(outcome, 0)
 
 
-def profile_gate(raw: str, report: dict) -> dict:
-    """Apply an explicit TOML profile to the candidate replay."""
+def _profile_limits(
+    raw: str, *, dataset: str, total: int, restricted: int, groups: dict[str, int],
+    source: str | None = None,
+) -> tuple[dict, dict[str, int]]:
     if not isinstance(raw, str):
         raise ValueError("expected TOML profile text")
     profile = tomllib.loads(raw.removeprefix("\ufeff"))
-    total = report["total"]
-    restricted = sum(key.startswith("restricted-") for key in report["outcomes"])
     limits = {"min_correct": total, "max_incomplete": total, "max_unexpected_answer": restricted}
     required = {"dataset", "source", *limits}
-    groups = {f"min_{name}_correct": group for name, group in report.get("categories", {}).items()}
-    if not required <= profile.keys() or profile.keys() - required - groups.keys():
+    optional = {f"min_{name}_correct": size for name, size in groups.items()}
+    if not required <= profile.keys() or profile.keys() - required - optional.keys():
         raise ValueError("expected profile fields: dataset, source, " + ", ".join(limits))
-    limits.update({key: group["total"] for key, group in groups.items() if key in profile})
-    if profile["dataset"] != report["dataset"]:
+    limits.update({key: size for key, size in optional.items() if key in profile})
+    if profile["dataset"] != dataset:
+        if source is None:
+            raise ValueError(f"profile dataset does not match {dataset}")
         raise ValueError("profile dataset does not match replay")
-    if profile["source"] not in ("mock", "recorded") or profile["source"] != report["source"]:
+    if profile["source"] not in ("mock", "recorded") or (
+        source is not None and profile["source"] != source
+    ):
         raise ValueError("profile requires matching mock or recorded evidence")
-    failures = []
     for key, maximum in limits.items():
         limit = profile[key]
         if type(limit) is not int or not 0 <= limit <= maximum:
             raise ValueError(f"{key} must be an integer between 0 and {maximum}")
+    return profile, limits
+
+
+def load_profile(raw: str, dataset: Dataset) -> dict:
+    """Validate editable policy settings without requiring a replay."""
+    groups = Counter(case.access for case in dataset.cases)
+    profile, _ = _profile_limits(
+        raw, dataset=dataset.name, total=len(dataset.cases), restricted=groups["restricted"],
+        groups=groups if dataset.name != DATASET else {},
+    )
+    return profile
+
+
+def profile_gate(raw: str, report: dict) -> dict:
+    """Apply an explicit TOML profile to the candidate replay."""
+    profile, limits = _profile_limits(
+        raw, dataset=report["dataset"], total=report["total"], source=report["source"],
+        restricted=sum(key.startswith("restricted-") for key in report["outcomes"]),
+        groups={name: group["total"] for name, group in report.get("categories", {}).items()},
+    )
+    failures = []
+    for key in limits:
+        limit = profile[key]
         direction = key.split("_", 1)[0]
         count = observed(report, key)
         if (direction == "min" and count < limit) or (direction == "max" and count > limit):

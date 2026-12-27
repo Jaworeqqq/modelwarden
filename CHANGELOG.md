@@ -7,7 +7,9 @@ cadence.
 
 - **Create a policy** builds TOML profiles in the opt-in dashboard. It bounds
   thresholds by dataset and access group, previews the exact TOML and lets you
-  download it or start an evaluation with the profile already selected.
+  download it or start an evaluation with the profile already selected. Import
+  an existing profile to compare edits against the original settings or restore
+  those settings without running an evaluation.
 - Policy reviews show valid, incomplete and invalid responses, the recommended
   next step and searchable case transitions. Dashboard results separate numeric
   thresholds from missing evidence and new unexpected answers.

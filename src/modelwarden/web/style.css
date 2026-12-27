@@ -121,7 +121,12 @@ button:disabled{opacity:.6;cursor:wait}
 #action-fields{padding:0;border:0;margin:0;min-width:0}
 .step-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
 .policy-builder{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
-.policy-builder :is(.policy-scope,.evidence-warning,pre,.line){grid-column:1/-1;overflow-wrap:anywhere}
+.policy-builder :is(.policy-scope,.policy-changes,.evidence-warning,pre,.line){grid-column:1/-1;overflow-wrap:anywhere}
+.policy-changes table{font-variant-numeric:tabular-nums;table-layout:fixed}
+.policy-changes :is(th,td){padding:7px 4px;font-size:13px}
+.policy-changes :is(th,td):first-child{width:44%}
+.policy-changes td:last-child{color:var(--teal);font-weight:600}
+.policy-builder button:disabled{cursor:not-allowed}
 .policy-builder .line{justify-content:space-between}
 .policy-builder label .meta{display:block;margin-top:3px;font-weight:400}
 .policy-builder .evidence-warning{font-size:13px}
