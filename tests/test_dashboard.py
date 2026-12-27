@@ -8,7 +8,7 @@ from threading import Thread
 import pytest
 
 from modelwarden import sdk
-from modelwarden.core import history
+from modelwarden.core import datasets, history
 from modelwarden.core.evaluation import evaluate
 from modelwarden.dashboard import server
 
@@ -191,20 +191,35 @@ def test_minimum_tracks_dataset(dashboard_page):
     back.click()
     page.uncheck("[name=sample]")
     examples = Path(__file__).resolve().parents[1] / "examples"
-    page.set_input_files("[name=replay]", {
-        "name": "empty.json", "mimeType": "application/json",
-        "buffer": b'{"model":"offline","responses":{}}',
-    })
-    page.select_option("[name=dataset]", "multilingual-label-v1")
+    replay = page.locator("[name=replay]")
+    multilingual = datasets.builtin(datasets.MULTILINGUAL)
+    empty = {"model": "offline", "responses": {}, "schema_version": 2,
+             "dataset": multilingual.name, "dataset_sha256": multilingual.digest}
+    replay.set_input_files({"name": "empty.json", "mimeType": "application/json",
+                            "buffer": json.dumps(empty).encode()})
+    advance.click()
+    expect(page.locator("#action-message")).to_contain_text(
+        "empty.json: Replay is for multilingual-label-v1, but label-policy-v1 is selected"
+    )
+    expect(replay).to_be_focused()
+    page.select_option("[name=dataset]", multilingual.name)
     advance.click()
     expect(minimum).to_have_attribute("max", "500")
     expect(preview).to_contain_text("0 responses for 500 cases. 500 missing.")
     back.click()
-    page.set_input_files("[name=replay]", examples / "colors-replay.json")
     page.select_option("[name=dataset]", "upload")
     cases = page.locator("[name=cases]")
+    colors = datasets.load_dataset(examples / "colors.jsonl")
+    small = datasets.Dataset("small-v1", (*colors.cases, multilingual.cases[0]))
     cases.set_input_files({"name": "small.json", "mimeType": "application/json",
-                           "buffer": b'{"dataset":"small","cases":[{}, {}, {}]}'})
+                           "buffer": json.dumps(small.document()).encode()})
+    replay.set_input_files(examples / "colors-replay.json")
+    advance.click()
+    expect(page.locator("#action-message")).to_contain_text("colors-demo-v1, but small-v1")
+    partial = json.loads((examples / "colors-replay.json").read_bytes())
+    partial.update(dataset=small.name, dataset_sha256=small.digest)
+    replay.set_input_files({"name": "partial.json", "mimeType": "application/json",
+                            "buffer": json.dumps(partial).encode()})
     advance.click()
     expect(minimum).to_have_attribute("max", "3")
     expect(preview).to_contain_text("2 responses for 3 cases. 1 missing.")
@@ -212,6 +227,7 @@ def test_minimum_tracks_dataset(dashboard_page):
     raw = (examples / "colors.jsonl").read_bytes()
     cases.set_input_files({"name": "colors.jsonl", "mimeType": "application/jsonl",
                            "buffer": b"\r\n" + raw + b"\n\n"})
+    replay.set_input_files(examples / "colors-replay.json")
     advance.click()
     expect(minimum).to_have_attribute("max", "2")
     expect(preview).to_have_text("2 responses for 2 cases")
@@ -260,7 +276,11 @@ def test_upload_correction(dashboard_page):
     page.set_input_files("[name=before]", examples / "colors-replay.json")
     later = page.locator("[name=after]")
     for content, problem in [(b"", "empty"), (b"\xff", "UTF-8"), (b"{", "Invalid JSON"),
-                             (b'{"cases":[]}', "Expected a replay")]:
+                             (b'{"cases":[]}', "Expected a replay"),
+                             (b'{"model":"demo","responses":{}}',
+                              "Replay is for label-policy-v1, but colors-demo-v1"),
+                             (b'{"model":"demo","dataset":"colors-demo-v1","responses":{}}',
+                              "version 2 replay for colors-demo-v1")]:
         later.set_input_files({"name": "later.json", "mimeType": "application/json",
                                "buffer": content})
         advance.click()

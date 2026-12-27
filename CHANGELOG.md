@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- The dashboard flags replay files for a different dataset or schema version
+  at the upload step, keeping the other inputs in place for correction.
 - The evaluation wizard previews response counts before submission and warns
   when too few responses were supplied to reach the required score.
 - The evaluation wizard checks the minimum correct count against the selected

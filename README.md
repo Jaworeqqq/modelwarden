@@ -412,6 +412,11 @@ calls a model.
 
 1. **Input data:** keep the example selected and choose **Continue**. For your
   own data, choose **Evaluate responses** instead and select a dataset and replay.
+  The wizard checks the replay's dataset name and schema version before you
+  continue. A replay without a dataset name defaults to `label-policy-v1`
+  (version 1). For other datasets, use a version 2 replay with the matching
+  dataset name and digest. The server verifies the digest and case IDs when
+  you run the evaluation.
 2. **Pass criteria:** require every case to be correct, choose a minimum number
   of correct answers or use a TOML policy. The minimum is a whole number from
   zero to the full dataset size, including cases with missing responses. For

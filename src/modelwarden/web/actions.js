@@ -454,21 +454,47 @@ function displayResult(action, result, submitted) {
   title.focus();
 }
 
+function rememberDataset(name, total) {
+  if (typeof name !== "string" || !name.trim()) throw new Error("Expected a dataset name.");
+  const metadata = form.elements.cases.dataset;
+  metadata.name = name;
+  metadata.total = total;
+}
+
+function checkReplayDataset(record) {
+  const {dataset, cases} = form.elements;
+  const selected = dataset.value === "upload" ? cases.dataset.name : dataset.value;
+  const name = record.dataset === undefined ? "label-policy-v1" : record.dataset;
+  if (typeof name !== "string" || !name.trim()) throw new Error("Expected a replay dataset name.");
+  if (name !== selected) {
+    throw new Error(`Replay is for ${name}, but ${selected} is selected. Change the dataset or choose a matching replay.`);
+  }
+  const version = selected === "label-policy-v1" ? 1 : 2;
+  if ((record.schema_version === undefined ? 1 : record.schema_version) !== version) {
+    throw new Error(`Choose a version ${version} replay for ${selected}.`);
+  }
+}
+
 function checkJSON(text, key, lines) {
   if (lines) {
     const rows = text.split(/\r\n?|\n/);
     let records = 0;
+    let header;
     for (const [index, row] of rows.entries()) {
       if (!row.trim()) continue;
       try {
-        JSON.parse(row.replace(/^\uFEFF/, ""));
+        const record = JSON.parse(row.replace(/^\uFEFF/, ""));
+        if (!records) header = record;
         records++;
       } catch {
         throw new Error(`Invalid JSON on line ${index + 1}. Each line must be a JSON record.`);
       }
     }
-    if (key === "cases" && records < 2) throw new Error("Expected a header and at least one case.");
-    return records - 1;
+    if (key === "cases") {
+      if (records < 2) throw new Error("Expected a header and at least one case.");
+      if (activeAction !== "stream") rememberDataset(header?.dataset, records - 1);
+    }
+    return;
   }
   let record;
   try {
@@ -479,7 +505,8 @@ function checkJSON(text, key, lines) {
   if (key === "cases") {
     if (!Array.isArray(record?.cases)) throw new Error("Expected a dataset with a cases list, not a replay.");
     if (!record.cases.length) throw new Error("Expected at least one case.");
-    return record.cases.length;
+    rememberDataset(record.dataset, record.cases.length);
+    return;
   }
   if (!activeAction.endsWith("pack") && ["replay", "before", "after"].includes(key)) {
     if (!record?.responses || typeof record.responses !== "object" || Array.isArray(record.responses)) {
@@ -488,6 +515,7 @@ function checkJSON(text, key, lines) {
     if (typeof record.model !== "string" || !record.model.trim()) {
       throw new Error("The replay needs a model name.");
     }
+    checkReplayDataset(record);
     if (activeAction === "evaluate") form.elements.replay.dataset.count = Object.keys(record.responses).length;
   }
 }
@@ -513,10 +541,7 @@ async function readUpload(key, file) {
   if (!text.trim()) throw new Error("The file contains no data.");
   const content = text.replace(/^\uFEFF/, "");
   const lines = activeAction === "stream" || (key === "cases" && file.name.toLowerCase().endsWith(".jsonl"));
-  if (key !== "profile") {
-    const total = checkJSON(content, key, lines);
-    if (key === "cases" && activeAction === "evaluate") form.elements.cases.dataset.total = total;
-  }
+  if (key !== "profile") checkJSON(content, key, lines);
   return activeAction.endsWith("pack") ? content : text;
 }
 
