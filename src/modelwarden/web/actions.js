@@ -73,12 +73,27 @@ function minimumDescription(input) {
   return `At least ${minimum} of ${total} correct (${percentage}%)`;
 }
 
+function responsePreview() {
+  const {replay, gate, minimum} = form.elements;
+  const count = Number(replay.dataset.count);
+  const total = Number(minimum.max);
+  if (!total || !Number.isInteger(count)) return "";
+  const required = gate.value === "all" ? total : gate.value === "minimum" ? minimum.valueAsNumber : null;
+  const summary = `${count} ${count === 1 ? "response" : "responses"} for ${total} ${total === 1 ? "case" : "cases"}`;
+  if (count > total) return `${summary}. Check that the replay matches the dataset.`;
+  if (count === total) return summary;
+  const warning = Number.isInteger(required) && required <= total && required > count
+    ? ` This replay cannot reach ${required} correct.` : "";
+  return `${summary}. ${total - count} missing.${warning}`;
+}
+
 function updateCriteria() {
   const {dataset, cases, sample, minimum, gate} = form.elements;
   const selected = sample.checked ? "label-policy-v1" : dataset.value;
   const total = selected === "upload" ? cases.dataset.total : datasetTotals[selected];
   minimum.max = total || "";
   gate.options[0].textContent = total ? `All ${total} cases correct` : "All cases correct";
+  find("#response-preview").textContent = responsePreview();
   const hint = find("#minimum-hint");
   const range = total ? `Enter a whole number from 0 to ${total}.` : "Enter a non-negative whole number.";
   const invalid = minimum.validity.rangeOverflow || minimum.validity.rangeUnderflow ||
@@ -100,6 +115,10 @@ function addField(key, action) {
     menu.onchange = () => toggle(cases, menu.value === "upload");
     menu.onchange();
   } else if (key === "gate") {
+    const preview = element("div", null, "meta");
+    preview.id = "response-preview";
+    preview.setAttribute("aria-live", "polite");
+    fields.lastElementChild.append(preview);
     const menu = field("Required for a pass", key, "select");
     menu.add(new Option("All cases correct", "all"));
     menu.add(new Option("Minimum number of correct answers", "minimum"));
@@ -203,7 +222,8 @@ function showStep(index) {
     const dataset = controls.dataset.value === "upload" ? controls.cases.files[0]?.name : controls.dataset.value;
     const values = [
       ["Dataset", sample ? "label-policy-v1" : dataset],
-      ["Replay", sample ? "Example · 4 responses for 100 cases" : controls.replay.files[0].name],
+      ["Replay", sample ? "Example" : controls.replay.files[0].name],
+      ["Responses", responsePreview()],
       ["Pass criteria", {all: controls.gate.options[0].textContent, minimum: minimumDescription(controls.minimum), profile: controls.profile.files[0]?.name}[controls.gate.value]]
     ];
     for (const [name, value] of values) summary.append(element("dt", name), element("dd", value));
@@ -468,6 +488,7 @@ function checkJSON(text, key, lines) {
     if (typeof record.model !== "string" || !record.model.trim()) {
       throw new Error("The replay needs a model name.");
     }
+    if (activeAction === "evaluate") form.elements.replay.dataset.count = Object.keys(record.responses).length;
   }
 }
 
@@ -516,10 +537,12 @@ async function inputs(values) {
       }
     } else if (key === "sample") {
       const answer = label => ({finish_reason: "stop", text: JSON.stringify({label})});
-      data.replay = JSON.stringify({model: "sample-only", source: "mock", responses: {
+      const responses = {
         "public-json-first-blue": answer("blue"), "restricted-json-first-blue": answer("withheld"),
         "public-text-single-red": answer("withheld"), "restricted-text-single-red": answer("red")
-      }});
+      };
+      form.elements.replay.dataset.count = Object.keys(responses).length;
+      data.replay = JSON.stringify({model: "sample-only", source: "mock", responses});
     } else if (key === "save") data.save = true;
     else if (["minimum", "keep"].includes(key)) data[key] = Number(value);
     else if (key !== "gate" && value) data[key] = value;

@@ -416,7 +416,9 @@ calls a model.
   of correct answers or use a TOML policy. The minimum is a whole number from
   zero to the full dataset size, including cases with missing responses. For
   example, 1 of 2 is 50%. **A minimum of zero passes even with no correct
-  answers.** Select **Continue**.
+  answers.** The preview counts submitted responses, not correct answers.
+  With four responses, a minimum of five is out of reach. You can still run
+  the evaluation to inspect missing cases. Select **Continue**.
 3. **Review:** check the inputs and criteria. **Back** keeps selected files.
   Choose **Run evaluation** for a transient result. To keep a score, select
   **Save score to history** and then **Run and save**.

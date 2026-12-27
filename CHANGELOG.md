@@ -5,6 +5,8 @@ cadence.
 
 ## Unreleased
 
+- The evaluation wizard previews response counts before submission and warns
+  when too few responses were supplied to reach the required score.
 - The evaluation wizard checks the minimum correct count against the selected
   dataset, shows the equivalent percentage and warns when zero would pass.
 - The dashboard now identifies malformed input files at the relevant step,
