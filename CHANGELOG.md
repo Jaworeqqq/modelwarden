@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- **Create a test project** connects dataset validation, mock editing, policy
+  settings and explicit evaluation in one dashboard workflow. Save the project
+  locally or reopen a portable JSON copy without restoring history consent.
 - **Drafts & templates** in the opt-in dashboard adds four synthetic examples
   and explicit local save, resume and deletion for dataset, mock and policy
   editors. Drafts use unencrypted browser storage, not the history database.

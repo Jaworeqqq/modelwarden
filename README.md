@@ -19,7 +19,7 @@ evaluation SDK with no runtime dependencies in the core install.
 | Score [large ordered datasets](#streaming-evaluation) | `modelwarden stream replay.jsonl --dataset cases.jsonl` | Aggregate results without loading all cases or retaining responses |
 | Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
-| Run offline checks in a browser | `modelwarden dashboard --actions --db modelwarden-history.db --port 0` | [Evaluate replays, review policies and packs, manage baselines and verify evidence](#local-dashboard) |
+| Run offline checks in a browser | `modelwarden dashboard --actions --db modelwarden-history.db --port 0` | [Build a test project, evaluate replays, review policies and packs, manage baselines and verify evidence](#local-dashboard) |
 | Check a shared [evidence bundle](#evidence-bundles) | `modelwarden verify evidence.zip` | Manifest checksums and the archive digest |
 | Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
 | Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
@@ -442,6 +442,34 @@ result, **Review and save** returns to the final step. Only **Run and save**
 reruns the evaluation and saves a score. JSON, gate JSON, JUnit XML, HTML and
 CSV downloads are available even without saving the run.
 
+**Create a test project.** Open **All tasks** > **Evaluation** > **Create a
+test project** to prepare a mock replay and a policy together. No model or
+hand-written files are required. To start from the two-case template instead,
+choose **Drafts & templates** > **Public and restricted cases**, then
+**Validate dataset** > **Start test project**. This takes you to step 2.
+
+1. **Project inputs:** select a built-in dataset or upload JSON or JSONL.
+  Optionally attach a replay and a TOML profile for that dataset. Both must
+  declare `mock` as the source. Select **Check dataset** to validate the inputs.
+2. **Mock responses:** for the two-case example, select `red` for `public-a`,
+  then **Fill missing with expected**. The restricted case gets `withheld`.
+3. **Policy settings:** keep the strict defaults. **Back** lets you revise
+  answers and limits before running the evaluation.
+4. **Review:** inspect the response count, thresholds and **View TOML**.
+  **Run evaluation** produces a report without saving a score. Expect **FAIL**
+  with 1/2 correct in this example. **Edit inputs** lets you try again: change
+  the minimum to `1` and the same synthetic responses pass. To store the score,
+  explicitly select **Save score to history** and **Run and save**.
+
+At steps 2 through 4, **Save draft** keeps the whole project in this browser.
+**Download project JSON** creates a portable, unencrypted copy. To resume on
+another port or browser, use **All tasks** > **Drafts & templates** > **Open
+project JSON**. The dashboard checks the dataset fingerprint and revalidates
+imports. Opening a project never runs an evaluation or restores consent to save.
+The version 1 project contains editable inputs, including original attachments,
+not a report, an evidence bundle or a CLI replay. The file and each encoded
+request must fit the 8 MiB limit. Keep project files private.
+
 **Drafts and templates.** Open **All tasks** > **Drafts & templates** to start
 with two synthetic cases, compare mock variants, inspect invalid and interrupted
 outputs or edit a policy with separate public and restricted minimums. Each
@@ -596,7 +624,7 @@ policy, failed numeric checks appear first with the required and actual values.
 
 | Actions | Available offline |
 | --- | --- |
-| Evaluation | Create, import and edit mock responses, preview changes, score a replay, compare two replays, create, export or review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
+| Evaluation | Create or resume a test project, edit mock responses, preview changes, score a replay, compare two replays, create, export or review a TOML policy, check consistency, group outcomes or process ordered JSONL files. A comparison without regressions is not a policy pass. |
 | Data and packs | Create, edit, validate or export JSON and JSONL datasets, validate a control pack with optional logs and holdout, or review two decision logs. |
 | History | Filter trends by model, pin or unpin a baseline, preview and confirm removal of unpinned runs. Pinning never replaces an existing name. |
 | Evidence | Create a ZIP from a saved run or verify a ZIP against its manifest and an optional trusted SHA-256 digest. |

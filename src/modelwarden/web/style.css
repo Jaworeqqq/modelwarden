@@ -106,6 +106,10 @@ button:disabled{opacity:.6;cursor:wait}
 #library[open]{padding-bottom:16px}
 #library summary,#draft-tools summary{cursor:pointer;padding:12px 0;font-weight:600;color:var(--teal)}
 #library h3{font-size:15px;margin:6px 0 8px}
+#library label{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-bottom:12px}
+#open-project{max-width:100%;min-width:0;cursor:pointer;background:var(--paper)}
+#project-export{margin-top:16px}
+#project-export .meta{flex:1 1 170px}
 #draft-list{max-height:25dvh;overflow:auto;margin-bottom:14px}
 #draft-list .line{border-bottom:1px solid var(--line);padding:8px 0}
 #draft-list .line>div{flex:1 1 190px;min-width:0}
@@ -180,6 +184,16 @@ button:disabled{opacity:.6;cursor:wait}
 #policy-preview{margin:-6px 0 0;padding:12px;background:var(--wash);font:13px/1.55 var(--mono);white-space:pre-wrap}
 @media(max-width:520px){.policy-builder{grid-template-columns:minmax(0,1fr);gap:10px}}
 .step-fields dl{display:grid;grid-template-columns:auto 1fr;gap:12px 18px;padding:16px;background:var(--wash);overflow-wrap:anywhere;font-size:14px}
+.project-policy{white-space:pre-wrap;font:13px/1.5 var(--mono)}
+.project-form dd summary{margin-top:6px;cursor:pointer;color:var(--teal)}
+.project-form dd .failure{margin:0 0 6px}
+@media(max-width:520px){
+	.project-form .step-controls{position:sticky;bottom:-16px;padding:10px 0;background:var(--paper);border-top:1px solid var(--line)}
+	.project-form :is(input,select,button,summary){scroll-margin-bottom:76px}
+	.project-form .step-fields dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;padding:10px}
+	.project-form .step-fields dd+dt{margin-top:0}
+	.project-form .step-fields :is(dt:last-of-type,dd:last-of-type){grid-column:1/-1}
+}
 .replay-review{min-width:0}
 .replay-review dl{margin:0 0 10px}
 .replay-review .pending{margin:0;padding:10px 12px;font-size:13px}

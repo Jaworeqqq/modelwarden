@@ -35,6 +35,8 @@ SDK scoring of downloaded JSON and the full dataset-to-report workflow.
 Draft tests reload each editor, verify explicit replacement and deletion,
 check the original policy and dataset fingerprint, and exercise the four
 templates and blocked browser storage without saving a score.
+Project tests check the dataset-to-report workflow, source mismatch recovery,
+threshold previews, portable JSON and explicit consent before history writes.
 Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:

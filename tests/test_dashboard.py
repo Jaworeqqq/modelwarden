@@ -394,6 +394,155 @@ def test_compare_equal_scores(dashboard_page):
     ])
 
 
+def test_project_from_dataset_to_report(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.set_viewport_size({"width": 320, "height": 740})
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    posts = []
+    page.on("request", lambda req: posts.append(req) if req.method == "POST" else None)
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_role("button", name="Public and restricted cases").click()
+    page.click("#execute")
+    page.get_by_role("button", name="Start test project").click()
+    expect(page.locator("#step-title")).to_contain_text("Step 2 of 4")
+    page.fill("[name=mockModel]", "Test B")
+    page.select_option("[name=mockAnswer]", "red")
+    page.get_by_role("button", name="Fill missing with expected").click()
+    page.click("#execute")
+    assert page.locator("[name=source] option").all_text_contents() == ["Mock responses"]
+    page.fill("[name=min_correct]", "3")
+    expect(page.locator("#execute")).to_be_disabled()
+    page.fill("[name=min_correct]", "1")
+    page.fill("[name=min_restricted_correct]", "1")
+    profile = page.locator("#policy-preview").text_content()
+    page.click("#back")
+    expect(page.locator("[name=mockAnswer]")).to_have_value("red")
+    page.click("#execute")
+    page.click("#execute")
+    summary = page.locator("#action-fields dl")
+    expect(summary).to_contain_text("2 of 2")
+    expect(summary).to_contain_text("Test B")
+    assert summary.locator(".project-policy").text_content() == profile
+    assert page.locator(".action-body").evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert all(req.url.endswith("/dataset") for req in posts)
+    page.click("#execute")
+    expect(page.locator("#action-output")).to_contain_text("1/2 correct")
+    assert posts[-1].url.endswith("/evaluate")
+    data = posts[-1].post_data_json
+    assert set(data) == {"dataset", "cases", "replay", "profile"}
+    assert data["profile"] == profile
+    assert json.loads(data["replay"])["source"] == "mock"
+    assert db.read_bytes() == original
+    page.get_by_role("button", name="Review and save").click()
+    expect(page.locator("[name=save]")).to_be_checked()
+    page.fill("[name=revision]", "demo-1")
+    page.get_by_role("button", name="Run and save").click()
+    expect(page.locator("#action-output")).to_contain_text("Saved to history")
+    assert posts[-1].post_data_json == {**data, "revision": "demo-1", "save": True}
+    assert db.read_bytes() != original
+
+
+def test_project_resume_and_portable_json(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    posts = []
+    page.on("request", lambda req: posts.append(req) if req.method == "POST" else None)
+    page.click("#actions")
+    page.click("button[value=project]")
+    page.select_option("[name=dataset]", "upload")
+    page.set_input_files("[name=cases]", examples / "colors.jsonl")
+    page.set_input_files("[name=before]", examples / "colors-replay.json")
+    page.click("#execute")
+    page.select_option("[name=mockCase]", "restricted-a")
+    page.select_option("[name=mockAnswer]", "interrupted")
+    page.click("#execute")
+    page.fill("[name=min_correct]", "1")
+    page.click("#execute")
+    page.check("[name=save]")
+    page.fill("[name=revision]", "not-in-draft")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Full project")
+    page.click("#save-draft")
+    expect(page.locator("#draft-status")).to_contain_text("Saved")
+    assert "not-in-draft" not in page.evaluate("JSON.stringify(localStorage)")
+    with page.expect_download() as download:
+        page.click("#download-project")
+    raw = download.value.path().read_bytes()
+    assert b"not-in-draft" not in raw
+    project = json.loads(raw)
+    assert project["format"] == "modelwarden-project" and project["version"] == 1
+    assert "save" not in project["project"]
+    page.reload()
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_role("button", name="Resume").click()
+    expect(page.locator("#step-title")).to_contain_text("Step 4 of 4")
+    expect(page.locator("[name=save]")).not_to_be_checked()
+    page.click("#back")
+    expect(page.locator("[name=min_correct]")).to_have_value("1")
+    page.click("#back")
+    expect(page.locator("[name=mockCase]")).to_have_value("restricted-a")
+    expect(page.locator("[name=mockAnswer]")).to_have_value("interrupted")
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    page.click("#actions")
+    page.click("#library summary")
+    upload = page.locator("#open-project")
+    upload.set_input_files({"name": "bad.json", "mimeType": "application/json",
+                            "buffer": json.dumps({**project, "version": 99}).encode()})
+    expect(page.locator("#project-error")).to_contain_text("version 1")
+    upload.set_input_files({"name": "project.json", "mimeType": "application/json",
+                            "buffer": b"\xef\xbb\xbf" + raw})
+    expect(page.locator("#step-title")).to_contain_text("Step 4 of 4")
+    expect(page.locator("[name=save]")).not_to_be_checked()
+    assert page.evaluate("localStorage.length") == 0
+    assert [req.url.rsplit("/", 1)[-1] for req in posts] == ["dataset"] * 3
+    page.click("#execute")
+    expect(page.locator("#action-output")).to_contain_text("Not saved")
+    data = posts[-1].post_data_json
+    assert json.loads(data["replay"])["responses"]["restricted-a"]["finish_reason"] == "length"
+    assert "min_correct = 1" in data["profile"]
+    assert "revision" not in data and "save" not in data
+
+
+def test_project_input_recovery(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.click("#actions")
+    page.click("button[value=project]")
+    replay = page.locator("[name=before]")
+    replay.set_input_files({"name": "recorded.json", "mimeType": "application/json",
+                            "buffer": b'{"source":"recorded","model":"test","responses":{}}'})
+    page.click("#execute")
+    expect(replay).to_be_focused()
+    expect(page.locator("#action-message")).to_contain_text("source set to mock")
+    page.get_by_role("button", name="Remove replay").click()
+    profile = page.locator("[name=profile]")
+    raw = (b'dataset = "label-policy-v1"\nsource = "recorded"\nmin_correct = 90\n'
+           b'max_incomplete = 1\nmax_unexpected_answer = 0\n')
+    profile.set_input_files({"name": "test.toml", "mimeType": "application/toml", "buffer": raw})
+    page.click("#execute")
+    expect(profile).to_be_focused()
+    expect(page.locator("#action-message")).to_contain_text("source set to mock")
+    profile.set_input_files({"name": "test.toml", "mimeType": "application/toml",
+                             "buffer": raw.replace(b"recorded", b"mock")})
+    page.click("#execute")
+    page.select_option("[name=mockAnswer]", "red")
+    page.click("#execute")
+    expect(page.locator("[name=min_correct]")).to_have_value("90")
+    page.click("#execute")
+    expect(page.locator("#action-fields dl")).to_contain_text("cannot reach 90 correct")
+    page.get_by_text("View TOML", exact=True).click()
+    expect(page.locator(".project-policy")).to_contain_text("min_correct = 90")
+
+
 def test_dataset_draft_lifecycle(dashboard_page):
     from playwright.sync_api import expect
 

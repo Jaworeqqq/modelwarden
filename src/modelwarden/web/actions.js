@@ -2,6 +2,7 @@
 
 const operations = [
   ["Evaluation", "evaluate", "Evaluate responses", "Run evaluation", "dataset replay|gate|save", "One replay or example data"],
+  ["Evaluation", "project", "Create a test project", "Run evaluation", "dataset before? profile?|mock|thresholds|save", "Dataset, mock responses, policy and report"],
   ["Evaluation", "build-mock", "Create mock responses", "Use in evaluation", "dataset before? after?|mock", "Import, edit and compare mock JSON replays"],
   ["Evaluation", "compare", "Compare two runs", "Compare runs", "dataset|before after|profile?", "Regressions and improvements"],
   ["Evaluation", "build-policy", "Create a policy", "Download TOML", "dataset profile?|thresholds", "Import, edit or export TOML and preview impact on saved runs"],
@@ -27,6 +28,7 @@ const output = find("#action-output"), message = find("#action-message");
 const categories = find("#category-select"), searchTasks = find("#task-search");
 let builtins = [], datasetTotals = {}, pending = false, downloads = [], step = 0, activeAction;
 const stepNames = {
+  "dataset before? profile?": "Project inputs",
   "dataset before? after?": "Dataset and replays", mock: "Mock responses",
   "dataset replay": "Input data", dataset: "Dataset", "dataset profile?": "Dataset and policy", replay: "Responses", gate: "Pass criteria",
   save: "Review", "before after": "Two runs", profile: "Review and policy", "profile?": "Review", thresholds: "Policy settings",
@@ -46,14 +48,14 @@ function clearResult() {
   output.hidden = true;
 }
 
-function field(title, name, type = "text", required = true) {
+function field(title, name, type = "text", required = true, page = fields.lastElementChild) {
   const label = element("label", title);
   const node = element(["select", "textarea"].includes(type) ? type : "input");
   if (node.tagName === "INPUT") node.type = type;
   node.name = name;
   node.required = required;
   label.append(node);
-  fields.lastElementChild.append(label);
+  page.append(label);
   return node;
 }
 
@@ -181,14 +183,15 @@ function addField(key, action) {
     const log = action.endsWith("pack") ? "decision log" : "replay";
     const titles = {before: `Earlier ${log}`, after: `Later ${log}`, profile: "Policy profile", replay: "Model responses · replay",
       cases: "Cases", archive: "Evidence bundle", pack: "Control pack", holdout: "Holdout pack"};
-    const mock = action === "build-mock";
+    const mock = action === "build-mock" || (action === "project" && name === "before");
     if (mock) {
       titles.before = "Variant A · original mock";
       titles.after = "Variant B · editable mock";
     }
+    if (action === "project") titles.before = "Mock replay";
     const upload = fileField(name, titles[name], extension, !key.endsWith("?"));
-    if (mock || (name === "profile" && action === "build-policy")) {
-      const label = mock ? (name === "before" ? "variant A" : "variant B") : "profile";
+    if (mock || (name === "profile" && ["build-policy", "project"].includes(action))) {
+      const label = !mock ? "profile" : action === "project" ? "replay" : name === "before" ? "variant A" : "variant B";
       const remove = element("button", `Remove ${label}`);
       remove.type = "button";
       remove.hidden = true;
@@ -360,9 +363,9 @@ function attachJSON(input, filename, data) {
   attachFile(input, filename, JSON.stringify(data, null, 2), "application/json");
 }
 
-function selectDataset(dataset) {
+function selectDataset(dataset, upload = false) {
   const controls = form.elements;
-  const builtin = builtins.includes(dataset.dataset);
+  const builtin = !upload && builtins.includes(dataset.dataset);
   controls.dataset.value = builtin ? dataset.dataset : "upload";
   controls.dataset.onchange();
   if (!builtin) attachJSON(controls.cases, `${dataset.dataset}.json`, dataset);
@@ -441,8 +444,8 @@ const mockChoices = {missing: "No response", red: "red", blue: "blue", unknown: 
   withheld: "withheld", interrupted: "Interrupted", invalid: "Invalid output"};
 
 function configureMock({report, dataset, before, after}, submitted = {}, saved, template) {
-  const page = fields.lastElementChild;
-  const first = form.elements.before.files[0], second = form.elements.after.files[0];
+  const page = fields.children[1];
+  const first = form.elements.before.files[0], second = form.elements.after?.files[0];
   if (page.dataset.digest === report.dataset_sha256 && page.firstFile === first && page.secondFile === second) return;
   let reference = readMock(submitted.before);
   const initial = readMock(submitted.after) ?? reference;
@@ -460,10 +463,10 @@ function configureMock({report, dataset, before, after}, submitted = {}, saved, 
   progress.setAttribute("role", "status");
   scope.append(element("strong", report.dataset), badge("Mock"), progress);
   page.append(scope);
-  const model = field("Mock model name", "mockModel");
+  const model = field("Mock model name", "mockModel", "text", true, page);
   model.value = initial?.model ?? "mock-example";
   model.pattern = ".*\\S.*";
-  const picker = field("Test case", "mockCase", "select");
+  const picker = field("Test case", "mockCase", "select", true, page);
   const options = document.createDocumentFragment();
   for (const item of cases) options.append(new Option(`${item.id} · Missing`, item.id));
   picker.append(options);
@@ -472,7 +475,7 @@ function configureMock({report, dataset, before, after}, submitted = {}, saved, 
   const record = element("pre");
   details.append(context, record);
   page.append(details);
-  const answer = field("Mock response", "mockAnswer", "select", false);
+  const answer = field("Mock response", "mockAnswer", "select", false, page);
   for (const [value, label] of Object.entries(mockChoices)) answer.add(new Option(label, value));
   const tools = element("div", null, "line");
   function command(title, handler) {
@@ -618,6 +621,10 @@ function configureMock({report, dataset, before, after}, submitted = {}, saved, 
     submitAction("compare");
   });
   compare.hidden = !reference;
+  if (activeAction === "project") {
+    snapshot.hidden = compare.hidden = true;
+    page.replay = replay;
+  }
   command("Download replay JSON", () => {
     if (!model.reportValidity()) return;
     clearResult();
@@ -703,7 +710,8 @@ function policyComparison(page, profile, controls) {
 }
 
 function configurePolicy({report, dataset, profile}, imported, saved, template) {
-  const page = fields.lastElementChild;
+  const project = activeAction === "project";
+  const page = fields.children[project ? 2 : 1];
   const file = form.elements.profile.files[0];
   if (page.dataset.digest === report.dataset_sha256 && page.policyFile === file) return;
   page.replaceChildren();
@@ -718,12 +726,12 @@ function configurePolicy({report, dataset, profile}, imported, saved, template) 
     element("div", `${report.total} cases · ${publicCount} public · ${restricted} restricted`, "meta"));
   page.append(summary);
   const sourceLabel = "Response source";
-  const source = field(sourceLabel, "source", "select");
+  const source = field(sourceLabel, "source", "select", true, page);
   source.add(new Option("Mock responses", "mock"));
-  source.add(new Option("Recorded responses", "recorded"));
+  if (!project) source.add(new Option("Recorded responses", "recorded"));
   const controls = new Map([[source, sourceLabel]]);
   function limit(name, label, max, initial) {
-    const input = field(label, name, "number", initial !== undefined);
+    const input = field(label, name, "number", initial !== undefined, page);
     input.min = 0;
     input.max = max;
     input.placeholder = initial === undefined ? "Optional" : "";
@@ -761,7 +769,8 @@ function configurePolicy({report, dataset, profile}, imported, saved, template) 
   impact.type = "button";
   impact.onclick = () => submitAction("impact");
   const previewHeader = element("div", null, "line");
-  previewHeader.append(element("strong", "TOML preview"), impact, use);
+  previewHeader.append(element("strong", "TOML preview"));
+  if (!project) previewHeader.append(impact, use);
   page.append(warning, previewHeader, preview);
   page.oninput = () => {
     const invalid = limits.find(input => !input.validity.valid);
@@ -810,6 +819,84 @@ function reviewReplays(container, identical) {
   }
 }
 
+function projectDraft() {
+  const {dataset, digest, model, answers, index, before} = fields.children[1].draft();
+  const {settings, profile} = fields.children[2].draft();
+  return {dataset, digest, step, mock: {model, answers, index, before}, policy: {settings, profile}};
+}
+
+find("#download-project").onclick = () => {
+  if (pending || activeAction !== "project" || !step) return;
+  clearResult();
+  const project = projectDraft();
+  const text = JSON.stringify({format: "modelwarden-project", version: 1, project}, null, 2);
+  if (new Blob([text]).size > 8 * 1024 * 1024) {
+    message.textContent = "Project exceeds the 8 MiB import limit.";
+    return;
+  }
+  download(output, "Project JSON", `${project.dataset.dataset}-project.json`, text, "application/json;charset=utf-8").click();
+};
+
+const openProject = find("#open-project");
+openProject.onchange = async () => {
+  const file = openProject.files[0];
+  if (!file) return;
+  const error = find("#project-error");
+  error.textContent = "";
+  openProject.removeAttribute("aria-invalid");
+  try {
+    const data = await readUpload("project", file);
+    if (openProject.files[0] !== file || !workspace.open || find("#task-picker").hidden) return;
+    if (data?.format !== "modelwarden-project" || data.version !== 1 || !data.project) {
+      throw new Error("Expected a ModelWarden project JSON file (version 1).");
+    }
+    resumeDraft({action: "project", name: "", state: data.project});
+  } catch (cause) {
+    error.textContent = `${file.name}: ${cause instanceof TypeError ? "Invalid project data." : cause.message}`;
+    openProject.setAttribute("aria-invalid", "true");
+    openProject.focus();
+  } finally {
+    if (openProject.files[0] === file) openProject.value = "";
+  }
+};
+
+function projectReview(page) {
+  const {report} = fields.firstElementChild.project;
+  const replay = fields.children[1].replay();
+  const total = Object.keys(replay.responses).length;
+  const summary = page.querySelector("dl");
+  summary.replaceChildren();
+  for (const [label, value] of [
+    ["Dataset", report.dataset], ["Model", replay.model], ["Response source", "mock"],
+    ["Responses", `${total} of ${report.total} · ${report.total - total} missing`]
+  ]) summary.append(element("dt", label), element("dd", value));
+  const criteria = element("dd");
+  const minimum = form.elements.min_correct.valueAsNumber;
+  if (total < minimum) {
+    criteria.append(element("p", `Only ${total} responses. This replay cannot reach ${minimum} correct.`, "failure"));
+  }
+  for (const input of fields.children[2].querySelectorAll('input[type="number"]')) {
+    if (input.value) criteria.append(element("div", `${input.parentElement.firstChild.textContent}: ${input.value}`));
+  }
+  const policy = element("details");
+  policy.append(element("summary", "View TOML"), element("pre", find("#policy-preview").textContent, "project-policy"));
+  criteria.append(policy);
+  summary.append(element("dt", "Pass criteria"), criteria);
+  form.elements.save.onchange();
+}
+
+function runProject() {
+  const {inputs} = fields.firstElementChild.project;
+  const data = {...inputs, replay: JSON.stringify(fields.children[1].replay(), null, 2),
+    profile: find("#policy-preview").textContent};
+  if (form.elements.save.checked) {
+    data.save = true;
+    const revision = form.elements.revision.value.trim();
+    if (revision) data.revision = revision;
+  }
+  return submitAction("evaluate", data);
+}
+
 function showStep(index) {
   step = index;
   clearResult();
@@ -817,7 +904,9 @@ function showStep(index) {
   find("#result-controls").hidden = true;
   const pages = Array.from(fields.children);
   const current = pages[step];
-  find("#draft-tools").hidden = !current.draft;
+  form.classList.toggle("project-form", activeAction === "project");
+  find("#project-export").hidden = activeAction !== "project" || step === 0;
+  find("#draft-tools").hidden = activeAction === "project" ? step === 0 : !current.draft;
   find("#draft-tools").open = false;
   find("#draft-status").textContent = "";
   const title = find("#step-title");
@@ -835,7 +924,12 @@ function showStep(index) {
   find("#back").hidden = !step;
   find("#execute").disabled = pending;
   find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
-  if (["build-policy", "build-mock"].includes(activeAction) && step === 0) find("#execute").textContent = "Check dataset";
+  if (["build-policy", "build-mock", "project"].includes(activeAction) && step === 0) find("#execute").textContent = "Check dataset";
+  if (activeAction === "project") {
+    if (step < 3) form.elements.save.checked = false;
+    if (step === 2) current.oninput();
+    if (step === 3) projectReview(current);
+  }
   if (current.querySelector('[name="gate"]')) {
     updateCriteria();
     form.elements.profile.checkPolicy?.();
@@ -1101,7 +1195,8 @@ function displayResult(action, result, submitted) {
   }
   if (action === "evaluate") {
     const summary = fields.querySelector("dl");
-    output.append(element("p", `Pass criteria: ${summary.lastElementChild.textContent} · ${result.run_id ? "Saved to history" : "Not saved"}`, "meta"));
+    const criteria = activeAction === "project" ? `Mock project · ${report.model}` : `Pass criteria: ${summary.lastElementChild.textContent}`;
+    output.append(element("p", `${criteria} · ${result.run_id ? "Saved to history" : "Not saved"}`, "meta"));
     if (!result.run_id) {
       const save = element("button", "Review and save");
       save.onclick = () => {
@@ -1227,6 +1322,13 @@ function displayResult(action, result, submitted) {
       showStep(1);
     };
     controls.append(mock);
+    const project = element("button", "Start test project");
+    project.onclick = () => {
+      chooseAction("project");
+      selectDataset(result.dataset);
+      submitAction("project");
+    };
+    controls.append(project);
     const use = element("button", "Use in evaluation");
     use.onclick = () => useDataset(result.dataset);
     controls.append(use);
@@ -1330,6 +1432,7 @@ function checkJSON(text, key, lines) {
   } catch {
     throw new Error("Invalid JSON. Check the file format and try again.");
   }
+  if (key === "project") return record;
   if (key === "cases") {
     if (!Array.isArray(record?.cases)) throw new Error("Expected a dataset with a cases list, not a replay.");
     if (!record.cases.length) throw new Error("Expected at least one case.");
@@ -1346,7 +1449,7 @@ function checkJSON(text, key, lines) {
       throw new Error("The replay needs a model name.");
     }
     checkReplayDataset(record);
-    if (activeAction === "build-mock" && record.source !== "mock") {
+    if (["build-mock", "project"].includes(activeAction) && record.source !== "mock") {
       throw new Error("Only replays with source set to mock can be edited.");
     }
     if (activeAction === "evaluate") {
@@ -1379,6 +1482,7 @@ async function readUpload(key, file) {
   }
   if (!text.trim()) throw new Error("The file contains no data.");
   const content = text.replace(/^\uFEFF/, "");
+  if (key === "project") return checkJSON(content, key, false);
   const lines = activeAction === "stream" || (key === "cases" && file.name.toLowerCase().endsWith(".jsonl"));
   if (key !== "profile") checkJSON(content, key, lines);
   return activeAction.endsWith("pack") ? content : text;
@@ -1438,7 +1542,7 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
   message.textContent = "Working…";
   try {
     const data = confirmed || await inputs(values);
-    const datasetStep = action === "build-policy" || action === "build-mock";
+    const datasetStep = ["build-policy", "build-mock", "project"].includes(action);
     if (advance && !datasetStep) {
       const review = fields.children[step + 1].querySelector(".replay-review");
       if (review) reviewReplays(review, data.before === data.after);
@@ -1456,8 +1560,8 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
     const result = await response.json();
     if (!response.ok) {
       const error = new Error(result.error);
-      if (action === "build-policy" && error.message.startsWith("Profile:")) error.field = form.elements.profile;
-      if (action === "build-mock") {
+      if (["build-policy", "project"].includes(action) && error.message.startsWith("Profile:")) error.field = form.elements.profile;
+      if (["build-mock", "project"].includes(action)) {
         const match = /^(Before|After): (.*)/s.exec(error.message);
         if (match) {
           error.field = form.elements[match[1].toLowerCase()];
@@ -1470,7 +1574,22 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
       if (saved && saved.digest !== result.report.dataset_sha256) {
         throw new Error("The dataset has changed since this draft was saved.");
       }
-      if (action === "build-mock") configureMock(result, data, saved, template);
+      if (action === "project") {
+        if (result.profile && result.profile.source !== "mock") {
+          const error = new Error("This project requires a policy with source set to mock.");
+          error.field = form.elements.profile;
+          throw error;
+        }
+        const inputs = {dataset: data.dataset};
+        if (data.cases) inputs.cases = data.cases;
+        fields.firstElementChild.project = {report: result.report, inputs};
+        configureMock(result, data, saved?.mock);
+        configurePolicy(result, data.profile, saved?.policy);
+        if (saved) {
+          showStep(saved.step);
+          return;
+        }
+      } else if (action === "build-mock") configureMock(result, data, saved, template);
       else configurePolicy(result, data.profile, saved, template);
       showStep(step + 1);
       return;
@@ -1501,6 +1620,13 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
     for (const control of controls) control.disabled = false;
     pending = false;
     if (action === "build-policy" && step === 1) fields.children[step].oninput();
+    if (action === "project" && step >= 2) {
+      fields.children[2].oninput();
+      if (step === 3) {
+        if (find("#execute").disabled) showStep(2);
+        else projectReview(fields.children[3]);
+      }
+    }
     fields.querySelector('[aria-invalid="true"]')?.focus();
   }
 }
@@ -1510,14 +1636,15 @@ const draftName = find("#draft-name"), draftStatus = find("#draft-status");
 
 find("#save-draft").onclick = () => {
   const page = fields.children[step];
-  if (pending || !page.draft) return;
+  const snapshot = activeAction === "project" && step ? projectDraft : page.draft;
+  if (pending || !snapshot) return;
   const name = draftName.value.trim();
   if (!name) {
     draftStatus.textContent = "Enter a draft name.";
     draftName.focus();
     return;
   }
-  const draft = {name, action: activeAction, saved: Date.now(), state: page.draft()};
+  const draft = {name, action: activeAction, saved: Date.now(), state: snapshot()};
   try {
     const key = draftPrefix + activeAction + "." + name;
     if (localStorage.getItem(key) !== null && !confirm(`Replace draft “${name}”?`)) return;
@@ -1533,6 +1660,36 @@ draftName.onkeydown = event => {
     find("#save-draft").click();
   }
 };
+function checkMockDraft(mock, cases) {
+  if (!Number.isInteger(mock.index) || !cases[mock.index] || typeof mock.model !== "string" ||
+      !mock.answers || typeof mock.answers !== "object" || Array.isArray(mock.answers)) {
+    throw new Error("Invalid mock draft");
+  }
+  const ids = new Set(cases.map(item => item.id));
+  for (const [id, choice] of Object.entries(mock.answers)) {
+    if (!ids.has(id) || typeof choice !== "string" || !Object.hasOwn(mockChoices, choice)) {
+      throw new Error("Invalid mock response choice");
+    }
+  }
+}
+
+function validateProject(state) {
+  const {step, mock, policy, dataset, digest} = state;
+  checkMockDraft(mock, dataset.cases);
+  const required = ["min_correct", "max_incomplete", "max_unexpected_answer"];
+  const limits = [...required, "min_public_correct", "min_restricted_correct"];
+  const settings = policy.settings;
+  if (![1, 2, 3].includes(step) || !/^[a-f0-9]{64}$/.test(digest) ||
+      settings.source !== "mock" || (step > 1 && !mock.model.trim()) ||
+      [mock.before, policy.profile].some(raw => raw !== undefined && typeof raw !== "string") ||
+      required.some(key => !Object.hasOwn(settings, key)) ||
+      Object.keys(settings).some(key => key !== "source" && !limits.includes(key)) ||
+      limits.some(key => Object.hasOwn(settings, key) && (typeof settings[key] !== "string" ||
+        (settings[key] !== "" && !Number.isFinite(Number(settings[key])))))) {
+    throw new Error("Invalid test project settings.");
+  }
+}
+
 function resumeDraft({name, action, state}) {
   if (action === "build-dataset") {
     if (!Array.isArray(state.cases) || !Number.isInteger(state.index) || !state.cases[state.index]) {
@@ -1540,25 +1697,23 @@ function resumeDraft({name, action, state}) {
     }
     chooseAction(action, false, state);
     form.elements.datasetName.value = state.dataset;
-  } else if (action === "build-mock" || action === "build-policy") {
+  } else if (["build-mock", "build-policy", "project"].includes(action)) {
     if (typeof state.dataset.dataset !== "string" || !Array.isArray(state.dataset.cases) || !state.digest) {
       throw new Error("Invalid draft");
     }
     if (action === "build-policy" && !["mock", "recorded"].includes(state.settings?.source)) {
       throw new Error("Invalid policy draft");
     }
-    if (action === "build-mock" && (!Number.isInteger(state.index) || !state.dataset.cases[state.index] ||
-        typeof state.model !== "string" || !state.answers || typeof state.answers !== "object" ||
-        Object.values(state.answers).some(choice => !Object.hasOwn(mockChoices, choice)))) {
-      throw new Error("Invalid mock draft");
-    }
+    if (action === "build-mock") checkMockDraft(state, state.dataset.cases);
+    if (action === "project") validateProject(state);
     chooseAction(action);
-    selectDataset(state.dataset);
-    for (const key of action === "build-mock" ? ["before", "after"] : ["profile"]) {
-      if (state[key] === undefined) continue;
+    selectDataset(state.dataset, action === "project");
+    const files = action === "project" ? {before: state.mock.before, profile: state.policy.profile} : state;
+    for (const key of ["before", "after", "profile"]) {
       const input = form.elements[key];
-      if (key === "profile") attachFile(input, "original.toml", state[key], "application/toml");
-      else attachFile(input, `${key}.json`, state[key], "application/json");
+      if (!input || files[key] === undefined) continue;
+      if (key === "profile") attachFile(input, "original.toml", files[key], "application/toml");
+      else attachFile(input, `${key}.json`, files[key], "application/json");
       input.onchange();
     }
     submitAction(action, undefined, {saved: state});
@@ -1661,6 +1816,9 @@ function listTasks() {
 
 function showTasks() {
   clearResult();
+  find("#project-error").textContent = "";
+  openProject.removeAttribute("aria-invalid");
+  openProject.value = "";
   if (find("#library").open) listDrafts();
   fields.replaceChildren();
   find("#action-title").textContent = "Choose a task";
@@ -1695,6 +1853,10 @@ form.onsubmit = event => {
   if (activeAction === "build-dataset") return fields.firstElementChild.validateDataset();
   for (const control of fields.children[step].querySelectorAll("input, select")) {
     if (!control.reportValidity()) return;
+  }
+  if (activeAction === "project" && step > 0) {
+    if (step === 3) return runProject();
+    return showStep(step + 1);
   }
   if (activeAction === "build-mock" && step === 1) return fields.children[step].useReplay();
   if (activeAction === "build-policy" && step === 1) {

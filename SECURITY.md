@@ -30,6 +30,9 @@ scoped to the browser profile and origin, not the SQLite database. Another
 application served from the same address and port could read it. Use only
 synthetic data, delete drafts when finished and clear site data on shared
 machines. Deleting evaluation history does not remove browser drafts.
+Downloaded project JSON is also unencrypted and can include original inputs.
+Treat it as private data. The dataset fingerprint checks compatibility, not
+authorship. Review imported answers and thresholds before evaluating a project.
 
 ## Reporting a vulnerability
 

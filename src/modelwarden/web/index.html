@@ -92,6 +92,8 @@
       </div>
       <details id="library">
         <summary>Drafts &amp; templates</summary>
+        <label>Open project JSON<input type="file" id="open-project" accept=".json" aria-describedby="project-error"></label>
+        <div id="project-error" class="failure" role="status"></div>
         <h3>Local drafts</h3>
         <div id="draft-list"></div>
         <h3>Test templates</h3>
@@ -108,6 +110,10 @@
         <h3 id="step-title" tabindex="-1"></h3>
         <form id="action-form" novalidate>
           <fieldset id="action-fields"></fieldset>
+          <div class="line" id="project-export" hidden>
+            <button type="button" id="download-project">Download project JSON</button>
+            <span class="meta">Includes case records and imported data.</span>
+          </div>
           <details id="draft-tools" hidden>
             <summary>Save draft</summary>
             <p class="meta">Stored unencrypted in this browser at this address, including case records and imported data.</p>
