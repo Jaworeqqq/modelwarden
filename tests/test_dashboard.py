@@ -472,6 +472,7 @@ def test_offline_test_plan(dashboard_page, tmp_path):
     page.select_option("[name=mockAnswer]", "red")
     page.click("#save-draft")
     page.keyboard.press("Escape")
+    page.click("#projects-view")
     expect(page.locator("#project-rows")).to_contain_text("Not scored")
     saved = page.evaluate("JSON.stringify(localStorage)")
     posts = []
@@ -534,6 +535,7 @@ def test_saved_plan_history(dashboard_page, tmp_path):
     posts = []
     page.on("request", lambda req: posts.append(req) if req.method == "POST" else None)
     for index, version in enumerate(("1", "0")):
+        page.click("#projects-view")
         page.click("#build-plan")
         expect(page.locator("#plan-options")).to_be_hidden()
         page.select_option("#plan-version", version)
@@ -543,8 +545,9 @@ def test_saved_plan_history(dashboard_page, tmp_path):
         page.fill("#plan-name", "Daily")
         page.click("#plan-save")
         page.reload()
-        page.click("#build-plan")
-        page.click("#plan-load")
+        page.click("#projects-view")
+        expect(page.locator("#plan-rows strong")).to_have_text("Daily")
+        page.locator("#plan-rows").get_by_role("button", name="Open plan").click()
         expect(page.locator("#plan-stop")).to_be_checked()
         expect(page.locator("#plan-stages")).to_contain_text(f"Sample · v{index + 1}")
         page.click("#plan-next")
@@ -561,11 +564,14 @@ def test_saved_plan_history(dashboard_page, tmp_path):
     assert all(marker not in stored for marker in ("Item A is blue", "finish_reason", "responses"))
     page.evaluate("localStorage.removeItem('modelwarden.draft.v1.project.Sample')")
     page.reload()
+    page.click("#projects-view")
     page.click("#build-plan")
     page.click("#plan-load")
     expect(page.locator("#plan-status")).to_contain_text("missing")
     expect(page.locator("#plan-next")).to_be_disabled()
-    page.click("#plan-history")
+    page.click("#plan-close")
+    expect(page.locator("#no-projects")).to_be_visible()
+    page.locator("#plan-rows").get_by_role("button", name="History").click()
     expect(page.locator("#plan-comparison")).to_contain_text("Correct answers: -1")
     expect(page.locator("#plan-comparison")).to_contain_text("new failure")
     for width in (320, 1280):
@@ -582,6 +588,8 @@ def test_saved_plan_history(dashboard_page, tmp_path):
     page.click("#plan-back")
     page.click("#plan-delete")
     assert page.evaluate("key => localStorage.getItem(key)", key) is None
+    page.click("#plan-close")
+    expect(page.locator("#project-plans")).to_be_hidden()
     assert len(posts) == 4 and db.read_bytes() == original
 
 
@@ -606,6 +614,7 @@ def test_plan_invalid_fingerprint(dashboard_page, tmp_path):
     page.reload()
     posts = []
     page.on("request", lambda req: posts.append(req) if req.method == "POST" else None)
+    page.click("#projects-view")
     page.click("#build-plan")
     page.click("#plan-add")
     page.click("#plan-next")
@@ -819,7 +828,13 @@ def test_starter_project_steps(dashboard_page, tmp_path):
     expect(page.locator("#action-list")).to_be_hidden()
     expect(page.locator("#task-search")).to_be_hidden()
     page.keyboard.press("Escape")
-    page.click("[data-start=project]")
+    page.click("#projects-view")
+    expect(page.locator("#no-projects")).to_be_visible()
+    expect(page.locator("#start")).to_be_hidden()
+    with page.expect_response("**/api/runs"):
+        page.click("#refresh")
+    expect(page.locator("#projects-view")).to_have_attribute("aria-pressed", "true")
+    page.click("#create-project")
     expect(page.locator(".starter-preview")).to_contain_text("Expected: withheld")
     expect(page.locator("[name=before]")).to_be_hidden()
     page.click(".project-imports summary")
@@ -1171,7 +1186,9 @@ def test_mock_builder_from_dataset(dashboard_page, tmp_path):
     page.fill("[name=caseId]", "restricted-a")
     page.fill("textarea", "Item A is blue.")
     page.click("#execute")
-    page.get_by_role("button", name="Create mock responses").click()
+    page.locator("#workspace").get_by_role(
+        "button", name="Create mock responses", exact=True
+    ).click()
     editor = page.locator(".mock-editor")
     expect(editor).to_contain_text("0 of 2 responses")
     expect(editor).to_contain_text("Expected: blue")
@@ -1743,6 +1760,9 @@ def test_saved_overview(dashboard_page, actions, tmp_path):
     original = db.read_bytes()
     page = dashboard_page
     page.reload()
+    expect(page.locator("#overview")).to_be_hidden()
+    page.click("#overview-view")
+    expect(page.locator(".workspace-page:visible")).to_have_count(1)
     expect(page.locator("#overview-count")).to_have_text("· 2 saved series")
     expect(page.locator("#overview-rows button")).to_have_count(2)
     expect(page.locator("#overview-alerts")).to_contain_text("1 with regressions")
@@ -1754,6 +1774,8 @@ def test_saved_overview(dashboard_page, actions, tmp_path):
     assert "&lt;b&gt;model&lt;/b&gt;" in report and "<script" not in report
     assert "Item A is blue" not in report and "responses" not in report
     page.locator("#overview-rows button").first.click()
+    expect(page.locator("#runs-view")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#overview")).to_be_hidden()
     expect(page.locator("#before")).to_have_value(first)
     expect(page.locator("#metrics")).to_contain_text("Previously correct")
     assert db.read_bytes() == original

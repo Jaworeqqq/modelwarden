@@ -352,12 +352,12 @@ function chart() {
   const right = width - 18;
   for (const tick of [0, 25, 50, 75, 100]) {
     const height = 154 - tick * 1.36;
-    draw("line", {x1: 42, x2: right, y1: height, y2: height, stroke: "#dbe6e3"});
+    draw("line", {x1: 42, x2: right, y1: height, y2: height, stroke: "var(--line)"});
     draw("text", {x: 0, y: height + 4}, `${tick}%`);
   }
   const points = series.map((item, index) => [42 + (right - 42) * (series.length === 1 ? 0.5 : index / (series.length - 1)),
     154 - 136 * item.correct / item.total]);
-  draw("polyline", {points: points.join(" "), stroke: "#007461", "stroke-width": 2.5, fill: "none"});
+  draw("polyline", {points: points.join(" "), stroke: "var(--accent)", "stroke-width": 2.5, fill: "none"});
   const stride = Math.max(1, Math.ceil(series.length / Math.max(1, Math.floor(width / 90))));
   points.forEach(([cx, cy], index) => {
     const item = series[index];
@@ -377,10 +377,10 @@ function downloadReport(title, filename, scope, columns, rows, appendix) {
   const encoding = report.createElement("meta");
   encoding.charset = "utf-8";
   report.head.prepend(encoding);
-  const style = element("style", `body{font:15px/1.5 'Segoe UI',sans-serif;color:#162f32;margin:3%}
+  const style = element("style", `body{font:15px/1.5 'Segoe UI',sans-serif;color:#232834;margin:3%}
     table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
-    th,td{text-align:left;vertical-align:top;border-bottom:1px solid #bdcdca;padding:8px;
-    overflow-wrap:anywhere;white-space:pre-line}th{background:#edf5f2}tr{break-inside:avoid}
+    th,td{text-align:left;vertical-align:top;border-bottom:1px solid #dce0e8;padding:8px;
+    overflow-wrap:anywhere;white-space:pre-line}th{background:#edf2ff}tr{break-inside:avoid}
     @page{size:landscape} @media screen{table{min-width:900px}}`);
   report.head.append(style);
   const content = element("div");
@@ -397,7 +397,10 @@ function downloadReport(title, filename, scope, columns, rows, appendix) {
 
 function savedOverview() {
   const latest = runs.filter(run => run.overview).reverse();
-  find("#overview").hidden = !latest.length && find("#local-projects").hidden;
+  find("#no-overview").hidden = !!latest.length;
+  find("#no-overview").textContent = runs.length
+    ? "This server does not provide series summaries. Your results are available in Saved runs."
+    : "No evaluations saved in this database.";
   find("#saved-overview").hidden = !latest.length;
   const rows = find("#overview-rows");
   rows.replaceChildren();
@@ -423,7 +426,7 @@ function savedOverview() {
     row.append(identity, status, comparison);
     row.onclick = () => {
       resetRunFilters();
-      showHistory(true);
+      showView("runs");
       find('#tabs [data-panel="cases"]').click();
       select(run, baseline ?? "");
       find("#before").focus();
@@ -440,23 +443,30 @@ function savedOverview() {
     ["Model / source / revision", "Dataset / SHA-256", "Saved / run ID", "Policy / cases", "Baseline / ID", "Case changes"], report);
 }
 
-function showHistory(requested) {
+let currentView = "start";
+
+function showView(requested) {
   const readOnly = find("#actions").hidden;
-  const history = !!runs.length && (readOnly || requested);
+  currentView = readOnly ? "runs" : requested === "runs" && !runs.length ? "start" : requested;
+  const history = !!runs.length && currentView === "runs";
   find("#views").hidden = readOnly;
   find("#runs-view").disabled = !runs.length;
   find("#run-total").textContent = runs.length;
-  find("#runs-view").setAttribute("aria-pressed", String(history));
-  find("#home-view").setAttribute("aria-pressed", String(!history));
-  find("#start").hidden = readOnly || history;
+  for (const button of document.querySelectorAll("#views [data-view]")) {
+    button.setAttribute("aria-pressed", String(currentView === button.dataset.view));
+  }
+  find("#start").hidden = currentView !== "start";
+  find("#projects").hidden = currentView !== "projects";
+  find("#overview").hidden = readOnly ? find("#saved-overview").hidden : currentView !== "overview";
   find("#new-evaluation").hidden = readOnly || !history;
   find("main").hidden = !history;
   find("#export").hidden = !history || !detail || find("article").hidden;
-  document.body.classList.toggle("history-view", !readOnly && history);
+  if (!history) find("#export").open = false;
 }
 
-find("#home-view").onclick = () => showHistory(false);
-find("#runs-view").onclick = () => showHistory(true);
+for (const button of document.querySelectorAll("#views [data-view]")) {
+  button.onclick = () => showView(button.dataset.view);
+}
 
 async function refresh(preferredId) {
   const ticket = ++requestId;
@@ -467,13 +477,14 @@ async function refresh(preferredId) {
     pins = data.baselines;
     savedOverview();
     find("#actions").hidden = !data.datasets;
-    showHistory(!!preferredId || !find("main").hidden);
+    showView(preferredId ? "runs" : currentView);
     if (data.datasets) {
       projectOverview();
       find(".mode").textContent = "Local · Offline";
       find("#actions").onclick = () => openActions(data);
       find("#new-evaluation").onclick = () => openActions(data, "evaluate");
-      find("#library-view").onclick = () => {
+      find("#create-project").onclick = () => openActions(data, "project");
+      find("#project-library").onclick = find("#library-view").onclick = () => {
         openActions(data);
         find("#library").open = true;
         find("#library summary").focus();

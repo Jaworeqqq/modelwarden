@@ -5,6 +5,10 @@ cadence.
 
 ## Unreleased
 
+- Split the dashboard into dedicated Start, Projects, Saved runs and Overview
+  screens. Add responsive navigation, local icons, direct plan history access
+  and an [illustrated dashboard guide](docs/dashboard/README.md).
+
 - Separate Start, Saved runs and the draft library in the offline dashboard.
   Preview example answers, start a two-case project without files and revisit
   completed steps. Optional imports, group limits and plan storage open on demand.

@@ -1958,9 +1958,21 @@ function projectOverview() {
   const projects = localProjects();
   const rows = find("#project-rows");
   rows.replaceChildren();
-  const empty = !projects.length && !planNames().length;
-  find("#local-projects").hidden = empty;
-  find("#overview").hidden = empty && find("#saved-overview").hidden;
+  find("#no-projects").hidden = !!projects.length;
+  find("#project-count").hidden = !projects.length;
+  const names = planNames();
+  find("#project-plans").hidden = !projects.length && !names.length;
+  const plans = find("#plan-rows");
+  plans.replaceChildren();
+  for (const label of names) {
+    const row = element("div", null, "line");
+    const open = element("button", "Open plan"), history = element("button", "History");
+    open.onclick = () => openPlan(label);
+    history.onclick = () => openPlan(label, true);
+    row.append(element("strong", label), open, history);
+    plans.append(row);
+  }
+  if (!names.length) plans.append(element("p", "No saved plans yet.", "meta"));
   let passed = 0, evaluated = 0;
   for (const project of projects) {
     const {mock, dataset} = project.state;
@@ -2121,7 +2133,9 @@ function showPlanReport(execution, reference) {
   };
 }
 
-find("#build-plan").onclick = () => {
+find("#build-plan").onclick = () => openPlan();
+
+function openPlan(label, showHistory = false) {
   find("#keep-plan").open = false;
   const dialog = find("#test-plan"), picker = find("#plan-version"), add = find("#plan-add");
   const next = find("#plan-next"), back = find("#plan-back"), close = find("#plan-close");
@@ -2382,10 +2396,17 @@ find("#build-plan").onclick = () => {
     add.onclick = back.onclick = next.onclick = download.onclick = null;
     load.onclick = removePlan.onclick = save.onclick = null;
     dialog.onclose = dialog.oncancel = close.onclick = null;
+    projectOverview();
   };
   arrange();
   dialog.showModal();
-};
+  if (label !== undefined) {
+    plans.value = label;
+    if (plans.selectedIndex < 0) status.textContent = "This plan is no longer available.";
+    else if (showHistory) history.click();
+    else load.click();
+  }
+}
 
 window.addEventListener("storage", event => {
   if (!find("#actions").hidden && (!event.key || event.key.startsWith(draftPrefix) || event.key.startsWith(planPrefix))) {

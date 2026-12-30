@@ -11,31 +11,82 @@
 <body>
   <header>
     <strong class="brand"><span class="mark" aria-hidden="true"></span>ModelWarden</strong>
-    <nav id="views" aria-label="Workspace" hidden>
-      <button id="home-view" aria-pressed="true">Start</button>
-      <button id="runs-view" aria-pressed="false">Saved runs <span id="run-total"></span></button>
-      <button id="library-view" aria-haspopup="dialog">Drafts &amp; templates</button>
-    </nav>
     <span class="mode">Local &middot; Read-only</span>
     <button id="new-evaluation" class="primary" aria-haspopup="dialog" hidden>New evaluation</button>
-    <button id="actions" aria-haspopup="dialog" hidden>All tasks</button>
-    <button id="refresh">Refresh</button>
+    <button id="refresh" aria-label="Refresh" title="Refresh saved results">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/></svg>
+    </button>
     <details id="export" hidden><summary>Export</summary>
       <div><a download>JSON</a><a download>CSV</a><a download>HTML</a></div>
     </details>
   </header>
+  <nav id="views" aria-label="Workspace" hidden>
+    <span class="nav-label">Workspace</span>
+    <button id="home-view" data-view="start" aria-pressed="true">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Start
+    </button>
+    <button id="projects-view" data-view="projects" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 17a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.9a2 2 0 0 1-1.69-.9l-.81-1.2a2 2 0 0 0-1.67-.9H8a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2ZM2 8v11a2 2 0 0 0 2 2h14"/></svg>Projects
+    </button>
+    <button id="runs-view" data-view="runs" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2"/></svg>Saved runs <span id="run-total"></span>
+    </button>
+    <button id="overview-view" data-view="overview" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16v5M16 14v7M20 10v11m2-18-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15M4 18v3M8 14v7"/></svg>Overview
+    </button>
+    <span class="nav-label">Tools</span>
+    <button id="library-view" aria-haspopup="dialog">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg>Drafts &amp; templates
+    </button>
+    <button id="actions" aria-haspopup="dialog" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>All tasks
+    </button>
+  </nav>
   <p id="notice" role="status">Loading evaluations...</p>
-  <section id="start" aria-labelledby="start-title" hidden>
-    <h2 id="start-title">What would you like to test?</h2>
+  <section id="start" class="workspace-page" aria-labelledby="start-title" hidden>
+    <h2 id="start-title">Start a workflow</h2>
+    <h3>Evaluate &amp; compare</h3>
     <div class="start-options">
-      <button data-start="example" aria-haspopup="dialog"><strong>Try an example</strong><span>4 mock responses &middot; No files needed</span></button>
-      <button data-start="evaluate" aria-haspopup="dialog"><strong>Evaluate responses</strong><span>One replay JSON file</span></button>
-      <button data-start="compare" aria-haspopup="dialog"><strong>Compare two runs</strong><span>Before and after replay files</span></button>
-      <button data-start="project" aria-haspopup="dialog"><strong>New test project</strong><span>Cases, mock responses and policy</span></button>
+      <button data-start="example" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2M6.453 15h11.094M8.5 2h7"/></svg>
+        <strong>Try an example</strong><span>4 mock responses &middot; No files needed</span>
+      </button>
+      <button data-start="evaluate" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2m-1 10 2 2 4-4"/></svg>
+        <strong>Evaluate responses</strong><span>One replay JSON file</span>
+      </button>
+      <button data-start="compare" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="6" r="3"/><circle cx="19" cy="18" r="3"/><path d="M12 6h5a2 2 0 0 1 2 2v7M15 9l-3-3 3-3M12 18H7a2 2 0 0 1-2-2V9M9 15l3 3-3 3"/></svg>
+        <strong>Compare two runs</strong><span>Before and after replay files</span>
+      </button>
+      <button data-start="review" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4"/></svg>
+        <strong>Review a policy</strong><span>Two replays and a TOML policy</span>
+      </button>
+    </div>
+    <h3>Prepare test data</h3>
+    <div class="start-options builders">
+      <button data-start="project" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+        <strong>New test project</strong><span>Cases, mock responses and policy</span>
+      </button>
+      <button data-start="build-dataset" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5M3 12A9 3 0 0 0 21 12"/></svg>
+        <strong>Create a dataset</strong><span>Test cases and expected answers</span>
+      </button>
+      <button data-start="build-mock" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2zM18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></svg>
+        <strong>Create mock responses</strong><span>Editable replay variants</span>
+      </button>
+      <button data-start="build-policy" aria-haspopup="dialog">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg>
+        <strong>Create a policy</strong><span>Pass criteria and group limits</span>
+      </button>
     </div>
   </section>
-  <details id="overview" open hidden>
-    <summary>Quality overview <span id="overview-count"></span></summary>
+  <section id="overview" class="workspace-page" aria-labelledby="overview-title" hidden>
+    <h2 id="overview-title">Quality overview <span id="overview-count"></span></h2>
+    <p id="no-overview" hidden></p>
     <section id="saved-overview" hidden>
       <div class="line">
         <h2>Latest saved results</h2>
@@ -44,14 +95,28 @@
       </div>
       <div id="overview-rows"></div>
     </section>
-    <section id="local-projects" hidden>
-      <div class="line">
-        <h2>Local test projects</h2><span id="project-count" class="meta"></span>
-        <button id="build-plan" class="primary" aria-haspopup="dialog">Build test plan</button>
+  </section>
+  <section id="projects" class="workspace-page" aria-labelledby="projects-title" hidden>
+    <div class="line page-heading">
+      <h2 id="projects-title">Projects</h2>
+      <button class="primary" id="create-project" aria-haspopup="dialog">New project</button>
+    </div>
+    <section id="local-projects">
+      <div class="line"><h3>Local test projects</h3><span id="project-count" class="meta"></span></div>
+      <div id="no-projects" class="line empty-projects">
+        <p>No projects saved in this browser.</p>
+        <button id="project-library" aria-haspopup="dialog">Import or use a template</button>
       </div>
       <div id="project-rows"></div>
     </section>
-  </details>
+    <section id="project-plans" hidden>
+      <div class="line">
+        <h3>Test plans</h3>
+        <button id="build-plan" aria-haspopup="dialog">Build test plan</button>
+      </div>
+      <div id="plan-rows"></div>
+    </section>
+  </section>
   <main hidden>
     <aside>
       <h2>Runs <span id="count" aria-live="polite"></span></h2>

@@ -19,7 +19,7 @@ evaluation SDK with no runtime dependencies in the core install.
 | Score [large ordered datasets](#streaming-evaluation) | `modelwarden stream replay.jsonl --dataset cases.jsonl` | Aggregate results without loading all cases or retaining responses |
 | Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
-| Run offline checks in a browser | `modelwarden dashboard --actions --db modelwarden-history.db --port 0` | [Build projects, rerun saved mock plans, compare results, export audit HTML, review packs and verify evidence](#local-dashboard) |
+| Run offline checks in a browser | `modelwarden dashboard --actions --db modelwarden-history.db --port 0` | [Illustrated dashboard guide: first evaluation, projects, plans, comparisons and exports](docs/dashboard/README.md) |
 | Check a shared [evidence bundle](#evidence-bundles) | `modelwarden verify evidence.zip` | Manifest checksums and the archive digest |
 | Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
 | Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
@@ -370,6 +370,10 @@ These counts describe available outputs, not compliance or deployment assurance.
 
 #### Local dashboard
 
+**New to the dashboard?** Follow the [illustrated walkthrough](docs/dashboard/README.md)
+to reproduce a passing and a failing mock project, or jump to the
+[task directory](docs/dashboard/README.md#task-directory).
+
 After [saving a run](#saved-runs), open the existing database in read-only mode:
 
 ```bash
@@ -382,7 +386,7 @@ bundled HTML, CSS and JavaScript without external requests or telemetry.
 It binds only to IPv4 loopback and has no login. Use it on a trusted machine:
 other local processes can read the displayed data. Do not forward the port.
 
-**Quality overview** shows the latest saved run for every combination of model,
+**Quality overview** (under **Overview** in actions mode) shows the latest saved run for every combination of model,
 dataset name, dataset SHA-256 and source. A failed policy and a regression are
 separate signals. A regression is a previously correct case that is no longer
 correct, even if a different case improved and overall accuracy stayed flat.
@@ -431,7 +435,8 @@ in write mode. This can create a new history database:
 modelwarden dashboard --actions --db modelwarden-history.db --port 0
 ```
 
-Open the printed URL. **Start** offers the same four choices with or without
+Open the printed URL. **Start** separates evaluation and comparison from
+preparing projects, datasets, mock responses and policies, with or without
 saved runs. **Try an example** previews an intentionally incomplete mock replay.
 **New test project** starts with two cases and needs no files. **Evaluate
 responses** accepts one replay, and **Compare two runs** takes two. None calls a model.
@@ -506,7 +511,7 @@ overwriting anything. Save again to create a version or use another name to
 keep a separate project. **Delete** removes the project and all its versions.
 
 **Offline test plans.** With actions enabled, save a test project locally and
-close the editor. **Quality overview** lists current project versions separately
+close the editor. **Projects** lists current project versions separately
 from SQLite runs. Select a project to resume it. Its displayed score is for
 that saved version in the current page only. Reloading clears these scores;
 changing a version does not transfer its old verdict to the new version.
@@ -516,8 +521,7 @@ changing a version does not transfer its old verdict to the new version.
   them or **Remove** to drop one. Each version can appear once.
 2. Optionally enable **Stop after the first failed policy**. To reuse this
   selection, expand **Save for reuse**, enter a name and choose **Save plan locally**.
-  Choose **Review
-  plan** to check the order, models, case counts and thresholds. No scoring
+  Choose **Review plan** to check the order, models, case counts and thresholds. No scoring
   occurs until you select **Run offline**.
 3. Each stage revalidates its dataset fingerprint and mock inputs, then scores
   them against that version's policy. An input or processing error stops the
@@ -530,8 +534,8 @@ changing a version does not transfer its old verdict to the new version.
   thresholds, counts and fingerprints. It summarizes synthetic results, not
   real-world control effectiveness or compliance, and is not an evidence bundle.
 5. For a saved plan, choose **Save result locally** to keep that execution.
-  Nothing is recorded automatically. Open **Build test plan** again, select
-  the saved name and choose **Open plan** to rerun or **History** to inspect
+  Nothing is recorded automatically. In **Projects > Test plans**, find the
+  saved name and choose **Open plan** to rerun or **History** to inspect
   results. **Reference** and **Selected result** control the comparison and
   HTML export. The latest ten explicitly saved results per name are retained.
 
