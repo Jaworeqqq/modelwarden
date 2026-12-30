@@ -29,6 +29,9 @@ def test_read_only_dashboard(tmp_path):
     replay["responses"] = {}
     second = history.save(path, evaluate(json.dumps(replay)), "same")
     other = history.save(path, evaluate(json.dumps(replay)), "different")
+    with history.database(path, write=True) as db:
+        history.promote(db, "reference", first)
+        history.promote(db, "current", second)
     examples = Path(__file__).resolve().parents[1] / "examples"
     profile = (examples / "colors-review.toml").read_text()
     dataset = examples / "colors.jsonl"
@@ -62,6 +65,11 @@ def test_read_only_dashboard(tmp_path):
             assert b"/api/runs" in request("/app.js")
             listing = json.loads(request("/api/runs"))
             assert len(listing["runs"]) == 5 and set(listing) == {"runs", "baselines"}
+            assert "overview" not in listing["runs"][0]
+            assert listing["runs"][1]["overview"] == {
+                "baseline": first, "regressions": 1, "improvements": 0,
+            }
+            assert listing["runs"][2]["overview"] == {"baseline": None}
             selection = f"?id={second}&before={first}"
             result = json.loads(request("/api/run" + selection))
             assert result["changes"]["regressions"] == ["public-text-single-red"]
@@ -442,6 +450,91 @@ def test_project_versions(dashboard_page):
     page.locator("#draft-list .line").filter(has_text="Sample").get_by_text("Delete").click()
     assert page.evaluate("localStorage.length") == 1
     expect(panel).to_be_hidden()
+
+
+def test_offline_test_plan(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.on("dialog", lambda dialog: dialog.accept())
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_text("Public and restricted cases", exact=True).click()
+    page.click("#execute")
+    page.get_by_text("Start test project", exact=True).click()
+    page.get_by_text("Fill missing with expected", exact=True).click()
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Demo")
+    page.click("#save-draft")
+    page.select_option("[name=mockAnswer]", "red")
+    page.click("#save-draft")
+    page.keyboard.press("Escape")
+    expect(page.locator("#project-rows")).to_contain_text("Not scored")
+    saved = page.evaluate("JSON.stringify(localStorage)")
+    posts = []
+    page.on("request", lambda req: posts.append(req) if req.method == "POST" else None)
+    page.click("#build-plan")
+    expect(page.locator("#plan-next")).to_be_disabled()
+    page.click("#plan-add")
+    page.click("#plan-add")
+    expect(page.locator("#plan-add")).to_be_disabled()
+    page.check("#plan-stop")
+    page.click("#plan-next")
+    assert not posts
+    assert page.locator(".plan-body").evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.click("#plan-next")
+    expect(page.locator("#plan-status")).to_have_text("0 passed · 1 failed · 0 errors · 1 skipped")
+    assert [req.url.split("/")[-1] for req in posts] == ["dataset", "evaluate"]
+    page.click("#plan-back")
+    page.locator("#plan-stages select").first.select_option(index=1)
+    expect(page.locator("#plan-stages li").first).to_contain_text("Demo · v1")
+    page.click("#plan-next")
+    page.click("#plan-next")
+    expect(page.locator("#plan-status")).to_have_text("1 passed · 1 failed · 0 errors · 0 skipped")
+    assert len(posts) == 6 and all("save" not in req.post_data_json for req in posts)
+    with page.expect_download() as download:
+        page.click("#plan-download")
+    report = download.value.path().read_text(encoding="utf-8")
+    assert report.index("Demo · v1") < report.index("Demo · v2")
+    assert "Failed: min correct" in report and "Synthetic mock" in report
+    assert "Item A is blue" not in report and "finish_reason" not in report
+    page.click("#plan-close")
+    expect(page.locator("#project-rows")).to_contain_text("FAIL")
+    assert page.evaluate("JSON.stringify(localStorage)") == saved
+    assert db.read_bytes() == original
+
+
+def test_plan_invalid_fingerprint(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    page.click("[data-start=project]")
+    page.click("#execute")
+    expect(page.locator("#step-title")).to_contain_text("Step 2")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Changed")
+    page.click("#save-draft")
+    page.evaluate("""() => {
+        const key = Object.keys(localStorage)[0];
+        const draft = JSON.parse(localStorage.getItem(key));
+        draft.state.digest = '0'.repeat(64);
+        localStorage.setItem(key, JSON.stringify(draft));
+    }""")
+    page.reload()
+    posts = []
+    page.on("request", lambda req: posts.append(req) if req.method == "POST" else None)
+    page.click("#build-plan")
+    page.click("#plan-add")
+    page.click("#plan-next")
+    page.click("#plan-next")
+    expect(page.locator("#plan-stages")).to_contain_text("Dataset fingerprint changed")
+    expect(page.locator("#plan-status")).to_contain_text("1 error")
+    assert len(posts) == 1 and posts[0].url.endswith("/dataset")
+    assert db.read_bytes() == original
 
 
 def test_project_archive(actions, tmp_path):
@@ -1511,6 +1604,44 @@ def test_policy_review_decisions(dashboard_page):
             expect(output).to_contain_text("No case outcomes changed.")
             break
         page.get_by_role("button", name="Edit inputs").click()
+
+
+def test_saved_overview(dashboard_page, actions, tmp_path):
+    from playwright.sync_api import expect
+
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    full = json.loads((examples / "colors-replay.json").read_text())
+
+    def save(model, case):
+        replay = {**full, "model": model, "responses": {case: full["responses"][case]}}
+        return actions("evaluate", {
+            "dataset": "jsonl", "cases": (examples / "colors.jsonl").read_text(),
+            "replay": json.dumps(replay), "save": True,
+        })["run_id"]
+
+    first = save("Demo", "public-a")
+    actions("pin", {"id": first, "name": "stable"})
+    save("Other <b>model</b>", "public-a")
+    save("Demo", "restricted-a")
+    latest = save("Demo", "restricted-a")
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    page = dashboard_page
+    page.reload()
+    expect(page.locator("#overview-count")).to_have_text("· 2 saved series")
+    expect(page.locator("#overview-rows button")).to_have_count(2)
+    expect(page.locator("#overview-alerts")).to_contain_text("1 with regressions")
+    with page.expect_download() as download:
+        page.click("#overview-download")
+    report = download.value.path().read_text(encoding="utf-8")
+    assert first in report and latest in report and "@stable" in report
+    assert "1 regression" in report and "1 improvement" in report
+    assert "&lt;b&gt;model&lt;/b&gt;" in report and "<script" not in report
+    assert "Item A is blue" not in report and "responses" not in report
+    page.locator("#overview-rows button").first.click()
+    expect(page.locator("#before")).to_have_value(first)
+    expect(page.locator("#metrics")).to_contain_text("Previously correct")
+    assert db.read_bytes() == original
 
 
 def test_quality_report(dashboard_page, actions, tmp_path):

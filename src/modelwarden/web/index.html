@@ -20,11 +20,30 @@
     </details>
   </header>
   <p id="notice" role="status">Loading evaluations...</p>
+  <details id="overview" open hidden>
+    <summary>Quality overview <span id="overview-count"></span></summary>
+    <section id="saved-overview" hidden>
+      <div class="line">
+        <h2>Latest saved results</h2>
+        <span id="overview-alerts" class="line"></span>
+        <button id="overview-download">Download HTML</button>
+      </div>
+      <div id="overview-rows"></div>
+    </section>
+    <section id="local-projects" hidden>
+      <div class="line">
+        <h2>Local test projects</h2><span id="project-count" class="meta"></span>
+        <button id="build-plan" class="primary" aria-haspopup="dialog">Build test plan</button>
+      </div>
+      <div id="project-rows"></div>
+    </section>
+  </details>
   <section id="start" aria-labelledby="start-title" hidden>
     <div class="line"><h2 id="start-title">Start an evaluation</h2><span class="badge">No saved runs</span></div>
     <div class="start-options">
       <button data-start="evaluate" aria-haspopup="dialog"><strong>Evaluate responses</strong><span>Replay JSON and a dataset</span></button>
       <button data-start="example" aria-haspopup="dialog"><strong>Try an example</strong><span>4 mock responses &middot; No files needed</span></button>
+      <button data-start="project" aria-haspopup="dialog"><strong>New test project</strong><span>Dataset, mock responses and policy</span></button>
       <button data-start="compare" aria-haspopup="dialog"><strong>Compare two runs</strong><span>Earlier and later replay files</span></button>
     </div>
   </section>
@@ -86,6 +105,29 @@
       </section>
     </article>
   </main>
+  <dialog id="test-plan" aria-labelledby="plan-title">
+    <div class="plan-head">
+      <h2 id="plan-title">Offline test plan</h2>
+      <button id="plan-close">Close</button>
+    </div>
+    <div class="plan-body">
+      <div class="line"><strong id="plan-step"></strong><span class="badge">Mock only &middot; No history writes</span></div>
+      <div id="plan-editor">
+        <div class="line">
+          <label>Project version<select id="plan-version"></select></label>
+          <button id="plan-add">Add stage</button>
+        </div>
+        <label><input id="plan-stop" type="checkbox"> Stop after the first failed policy</label>
+      </div>
+      <ol id="plan-stages"></ol>
+      <p id="plan-status" role="status"></p>
+      <div class="line">
+        <button id="plan-back" hidden>Edit stages</button>
+        <button id="plan-next" class="primary">Review plan</button>
+        <button id="plan-download" hidden>Download plan HTML</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="workspace" aria-labelledby="action-title">
     <div class="action-head">
       <button id="all-tasks" hidden>All tasks</button>

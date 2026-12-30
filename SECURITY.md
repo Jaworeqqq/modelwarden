@@ -37,7 +37,12 @@ can include original attachments. The optional ZIP contains the evaluated
 dataset, raw mock responses, policy and reports. Its internal checksums do
 not authenticate the archive. It is not a verified evidence bundle. Quality
 exports include run identifiers, models and revisions across compatible runs,
-regardless of sidebar filters. Treat these downloads as private data.
+regardless of sidebar filters. The overview HTML covers all saved series and
+includes baseline names. Plan HTML includes project names, versions, thresholds
+and fingerprints. Neither HTML summary contains raw responses or records, but
+both can identify private work. Review them before sharing. Plan execution
+uses the selected local mock snapshots and does not save scores to SQLite.
+Treat these downloads as private data.
 The dataset fingerprint checks compatibility, not
 authorship. Review imported answers and thresholds before evaluating a project.
 

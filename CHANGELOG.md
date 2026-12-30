@@ -5,6 +5,12 @@ cadence.
 
 ## Unreleased
 
+- **Quality overview** shows the latest saved result per series, highlights
+  regressions against an earlier pinned baseline and exports standalone HTML.
+  Actions mode also shows local projects and current-page scores separately.
+- **Build test plan** orders mock project versions into offline stages with
+  threshold review, optional early stop and an HTML summary. Running a plan
+  never saves to history.
 - **Project versions** compares configurations across local projects and
   restores any of the last six saves in the editor without overwriting a draft.
 - **Quality** groups compatible saved runs by model, with accuracy trends,

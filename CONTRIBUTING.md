@@ -40,6 +40,10 @@ threshold previews, portable JSON, version retention, comparison, restoration
 and reopening an exported project without restoring consent. The HTTP suite
 checks ZIP contents and digests without a browser. The quality report test
 checks source separation, aggregate counts, trends and narrow layouts.
+Overview tests distinguish pinned references from previous runs and check
+case regressions at unchanged accuracy. Plan tests exercise stage ordering,
+early stops, fingerprint mismatches and standalone HTML exports without
+changing the database or local drafts.
 Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:

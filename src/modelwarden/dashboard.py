@@ -27,6 +27,23 @@ def _details(run: dict, before: dict | None, changes: dict) -> dict:
     return data
 
 
+def _overview(db, runs: list[dict], pins: dict) -> None:
+    latest = {}
+    references = {}
+    pinned = set(pins.values())
+    for run in runs:
+        key = (run["model"], run["dataset"], run["dataset_sha256"], run["source"])
+        latest[key] = (run, references.get(key))
+        if run["id"] in pinned:
+            references[key] = run["id"]
+    for run, reference in latest.values():
+        run["overview"] = {"baseline": reference}
+        if reference:
+            changes = history.changes(history.get(db, reference), history.get(db, run["id"]))
+            run["overview"].update(regressions=len(changes["regressions"]),
+                                   improvements=len(changes["improvements"]))
+
+
 def server(path: Path, port: int, *, actions: bool = False) -> ThreadingHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError("port must be between 0 and 65535")
@@ -132,6 +149,7 @@ def server(path: Path, port: int, *, actions: bool = False) -> ThreadingHTTPServ
                     if target.path == "/api/runs":
                         pins = dict(db.execute("SELECT name, run_id FROM baselines ORDER BY name"))
                         data = {"runs": history.timeline(db, None, trends=False), "baselines": pins}
+                        _overview(db, data["runs"], pins)
                         if actions:
                             data.update(datasets=list(totals), dataset_totals=totals)
                     else:

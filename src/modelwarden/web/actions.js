@@ -447,6 +447,26 @@ function mockChanges(page, cases, choices, answers, selectCase) {
 const mockChoices = {missing: "No response", red: "red", blue: "blue", unknown: "unknown",
   withheld: "withheld", interrupted: "Interrupted", invalid: "Invalid output"};
 
+function mockReplay(report, cases, model, answers, initial, initialChoices) {
+  const responses = {};
+  for (const {id} of cases) {
+    const value = answers.get(id);
+    if (!value || value === "missing") continue;
+    if (initialChoices[id] === value) {
+      responses[id] = initial.responses[id];
+      continue;
+    }
+    responses[id] = {
+      finish_reason: value === "interrupted" ? "length" : "stop",
+      text: value === "invalid" ? "invalid" : value === "interrupted" ? "" : JSON.stringify({label: value})
+    };
+  }
+  const data = {schema_version: report.schema_version, dataset: report.dataset, ...initial,
+    model: model === initial?.model ? initial.model : model.trim(), source: "mock", responses};
+  if (report.schema_version === 2) data.dataset_sha256 = report.dataset_sha256;
+  return data;
+}
+
 function configureMock({report, dataset, before, after}, submitted = {}, saved, template) {
   const page = fields.children[1];
   const first = form.elements.before.files[0], second = form.elements.after?.files[0];
@@ -584,23 +604,7 @@ function configureMock({report, dataset, before, after}, submitted = {}, saved, 
   });
 
   function replay() {
-    const responses = {};
-    for (const {id} of cases) {
-      const value = answers.get(id);
-      if (!value) continue;
-      if (initialChoices[id] === value) {
-        responses[id] = initial.responses[id];
-        continue;
-      }
-      responses[id] = {
-        finish_reason: value === "interrupted" ? "length" : "stop",
-        text: value === "invalid" ? "invalid" : value === "interrupted" ? "" : JSON.stringify({label: value})
-      };
-    }
-    const data = {schema_version: report.schema_version, dataset: report.dataset, ...initial,
-      model: model.value === initial?.model ? initial.model : model.value.trim(), source: "mock", responses};
-    if (report.schema_version === 2) data.dataset_sha256 = report.dataset_sha256;
-    return data;
+    return mockReplay(report, cases, model.value, answers, initial, initialChoices);
   }
   const filename = `${report.dataset}-mock${initial ? "-edited" : ""}.json`;
   const snapshot = command("Set as variant A", () => {
@@ -713,6 +717,14 @@ function policyComparison(page, profile, controls) {
   };
 }
 
+function policyText(dataset, {source, ...limits}) {
+  const lines = [`dataset = "${dataset}"`, `source = "${source}"`];
+  for (const [name, value] of Object.entries(limits)) {
+    if (value !== "") lines.push(`${name} = ${Number(value)}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
 function configurePolicy({report, dataset, profile}, imported, saved, template) {
   const project = activeAction === "project";
   const page = fields.children[project ? 2 : 1];
@@ -783,11 +795,7 @@ function configurePolicy({report, dataset, profile}, imported, saved, template) 
     warning.textContent = invalid ? `Enter a whole number from 0 to ${invalid.max} for ${human(invalid.name)}.` :
       "The overall minimum is zero. Other limits still apply.";
     compare?.();
-    const lines = [`dataset = "${report.dataset}"`, `source = "${source.value}"`];
-    for (const input of limits) {
-      if (input.value !== "") lines.push(`${input.name} = ${input.valueAsNumber}`);
-    }
-    preview.textContent = invalid ? "" : lines.join("\n") + "\n";
+    preview.textContent = invalid ? "" : policyText(report.dataset, page.draft().settings);
     impact.disabled = use.disabled = !!invalid;
     find("#execute").disabled = !!invalid;
   };
@@ -1526,6 +1534,30 @@ async function inputs(values) {
   return data;
 }
 
+async function postAction(endpoint, data, action) {
+  const body = JSON.stringify(data);
+  if (new Blob([body]).size > 8 * 1024 * 1024) throw new Error("Request exceeds 8 MiB including file encoding.");
+  const response = await fetch(`/api/actions/${endpoint}`, {method: "POST",
+    headers: {"Content-Type": "application/json", "X-ModelWarden": "actions"}, body});
+  if (response.status === 413) throw new Error("Request exceeds 8 MiB including file encoding.");
+  if (response.status === 409) throw new Error("Another action is running. Try again shortly.");
+  if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("Action unavailable. Refresh the dashboard.");
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(result.error);
+    if (["build-policy", "project"].includes(action) && error.message.startsWith("Profile:")) error.field = form.elements.profile;
+    if (["build-mock", "project"].includes(action)) {
+      const match = /^(Before|After): (.*)/s.exec(error.message);
+      if (match) {
+        error.field = form.elements[match[1].toLowerCase()];
+        error.message = `${error.field.files[0].name}: ${match[2]}`;
+      }
+    }
+    throw error;
+  }
+  return result;
+}
+
 async function submitAction(action, confirmed, {saved, template} = {}) {
   if (pending) return;
   pending = true;
@@ -1556,27 +1588,8 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
       showStep(step + 1);
       return;
     }
-    const body = JSON.stringify(data);
-    if (new Blob([body]).size > 8 * 1024 * 1024) throw new Error("Request exceeds 8 MiB including file encoding.");
     const endpoint = datasetStep || action === "build-dataset" ? "dataset" : action;
-    const response = await fetch(`/api/actions/${endpoint}`, {method: "POST",
-      headers: {"Content-Type": "application/json", "X-ModelWarden": "actions"}, body});
-    if (response.status === 413) throw new Error("Request exceeds 8 MiB including file encoding.");
-    if (response.status === 409) throw new Error("Another action is running. Try again shortly.");
-    if (!response.headers.get("content-type")?.includes("application/json")) throw new Error("Action unavailable. Refresh the dashboard.");
-    const result = await response.json();
-    if (!response.ok) {
-      const error = new Error(result.error);
-      if (["build-policy", "project"].includes(action) && error.message.startsWith("Profile:")) error.field = form.elements.profile;
-      if (["build-mock", "project"].includes(action)) {
-        const match = /^(Before|After): (.*)/s.exec(error.message);
-        if (match) {
-          error.field = form.elements[match[1].toLowerCase()];
-          error.message = `${error.field.files[0].name}: ${match[2]}`;
-        }
-      }
-      throw error;
-    }
+    const result = await postAction(endpoint, data, action);
     if (datasetStep) {
       if (saved && saved.digest !== result.report.dataset_sha256) {
         throw new Error("The dataset has changed since this draft was saved.");
@@ -1608,6 +1621,12 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
     }
     if (result.run_id || ["pin", "unpin"].includes(action) || result.report.applied) {
       await refresh(result.run_id);
+    }
+    if (activeAction === "project" && action === "evaluate") {
+      const project = localProjects().find(item => item.name === draftName.value.trim());
+      if (project && projectKey(project.state) === projectKey(projectDraft())) {
+        rememberProjectResult(project, result);
+      }
     }
     message.textContent = "";
     displayResult(action, result, data);
@@ -1667,6 +1686,10 @@ find("#save-draft").onclick = () => {
       }
     } else if (current !== null && !confirm(`Replace draft “${name}”?`)) return;
     localStorage.setItem(key, JSON.stringify(draft));
+    if (activeAction === "project") {
+      projectResults.delete(name);
+      projectOverview();
+    }
     draftStatus.textContent = `Saved “${name}” locally${draft.version ? ` · v${draft.version}` : ""}.`;
   } catch {
     draftStatus.textContent = "Draft not saved. Check browser storage permissions or available space.";
@@ -1769,11 +1792,15 @@ function projectDifferences(left, right) {
   return rows;
 }
 
-function showVersions(draft, projects) {
-  const panel = find("#version-panel");
-  const versions = projects.flatMap(project => [project, ...(project.history || [])].map(entry => ({
+function projectVersions(projects) {
+  return projects.flatMap(project => [project, ...(Array.isArray(project.history) ? project.history : [])].filter(Boolean).map(entry => ({
     name: project.name, action: "project", version: entry.version ?? 1, saved: entry.saved, state: entry.state
   })));
+}
+
+function showVersions(draft, projects) {
+  const panel = find("#version-panel");
+  const versions = projectVersions(projects);
   const current = versions.findIndex(entry => entry.name === draft.name);
   const selectors = element("div", null, "version-selectors");
   function picker(title, position) {
@@ -1816,25 +1843,237 @@ function showVersions(draft, projects) {
   earlier.focus();
 }
 
+function draftEntries() {
+  const entries = [];
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith(draftPrefix)) continue;
+    let draft;
+    try { draft = JSON.parse(localStorage.getItem(key)); } catch { draft = null; }
+    entries.push({key, draft});
+  }
+  return entries.sort((left, right) => right.draft?.saved - left.draft?.saved);
+}
+
+function localProjects() {
+  try {
+    return draftEntries().map(entry => entry.draft).filter(draft => {
+      if (draft?.action !== "project" || typeof draft.name !== "string") return false;
+      try { validateProject(draft.state); } catch { return false; }
+      return true;
+    });
+  } catch { return []; }
+}
+
+const projectResults = new Map();
+
+function projectKey({dataset, digest, mock, policy}) {
+  return JSON.stringify([dataset, digest, mock.model, mock.answers, mock.before, policy.settings, policy.profile]);
+}
+
+function rememberProjectResult(project, result) {
+  const {counts, total} = result.report;
+  projectResults.set(project.name, {saved: project.saved, version: project.version ?? 1, status: result.status,
+    score: `${counts.correct || 0}/${total} correct`});
+  projectOverview();
+}
+
+function projectOverview() {
+  const projects = localProjects();
+  const rows = find("#project-rows");
+  rows.replaceChildren();
+  find("#local-projects").hidden = !projects.length;
+  find("#overview").hidden = !projects.length && find("#saved-overview").hidden;
+  let passed = 0, evaluated = 0;
+  for (const project of projects) {
+    const {mock, dataset} = project.state;
+    const result = projectResults.get(project.name);
+    const scored = result && result.saved === project.saved && result.version === (project.version ?? 1);
+    if (scored) {
+      evaluated++;
+      if (result.status === "PASS") passed++;
+    }
+    const row = element("button", null, "overview-row");
+    const identity = element("span");
+    identity.append(element("strong", `${project.name} · v${project.version ?? 1}`), element("small", dataset.dataset));
+    const score = element("span");
+    const filled = Object.values(mock.answers).filter(choice => choice !== "missing").length;
+    score.append(scored ? badge(result.status, result.status === "PASS" ? "good" : "bad") : badge("Not scored"),
+      element("small", scored ? result.score : `${filled}/${dataset.cases.length} responses`));
+    row.append(identity, score, element("span", mock.model || "Missing model"));
+    row.onclick = () => {
+      find("#actions").click();
+      resumeDraft(project);
+    };
+    rows.append(row);
+  }
+  find("#project-count").textContent = `${projects.length} total · ${passed} passed · ${evaluated - passed} failed · ${projects.length - evaluated} not scored in this tab`;
+}
+
+async function evaluateStage({state}) {
+  validateProject(state);
+  const {mock, policy, digest} = state;
+  const inputs = {dataset: "json", cases: JSON.stringify(state.dataset)};
+  const checked = await postAction("dataset", {...inputs, before: mock.before, profile: policy.profile});
+  if (checked.report.dataset_sha256 !== digest) throw new Error("Dataset fingerprint changed.");
+  if (checked.profile && checked.profile.source !== "mock") throw new Error("Expected a mock policy.");
+  const replay = mockReplay(checked.report, checked.dataset.cases, mock.model,
+    new Map(Object.entries(mock.answers)), readMock(mock.before), checked.before ?? {});
+  return postAction("evaluate", {...inputs, replay: JSON.stringify(replay, null, 2),
+    profile: policyText(checked.report.dataset, policy.settings)});
+}
+
+find("#build-plan").onclick = () => {
+  const dialog = find("#test-plan"), picker = find("#plan-version"), add = find("#plan-add");
+  const next = find("#plan-next"), back = find("#plan-back"), close = find("#plan-close");
+  const stop = find("#plan-stop"), status = find("#plan-status"), download = find("#plan-download");
+  const projects = localProjects();
+  const versions = projectVersions(projects).filter(entry => {
+    try { validateProject(entry.state); } catch { return false; }
+    return true;
+  });
+  const stages = [];
+  let running = false, interrupted = false;
+  const title = entry => `${entry.name} · v${entry.version}`;
+  stop.checked = false;
+  function arrange() {
+    find("#plan-step").textContent = "1 of 3 · Choose stages";
+    find("#plan-editor").hidden = next.hidden = false;
+    back.hidden = download.hidden = true;
+    next.textContent = "Review plan";
+    next.disabled = !stages.length;
+    next.onclick = review;
+    status.textContent = counted(stages.length, "stage");
+    picker.replaceChildren();
+    versions.forEach((entry, index) => {
+      if (!stages.includes(entry)) picker.add(new Option(title(entry), index));
+    });
+    add.disabled = picker.disabled = !picker.options.length;
+    if (picker.disabled) picker.add(new Option("All versions added", ""));
+    showStages(true);
+  }
+  function showStages(editable) {
+    const list = find("#plan-stages");
+    list.replaceChildren();
+    stages.forEach((entry, index) => {
+      const item = element("li"), line = element("div", null, "line");
+      const {dataset, mock, policy} = entry.state;
+      line.append(element("strong", title(entry)));
+      if (editable) {
+        const position = element("select");
+        position.setAttribute("aria-label", `Position of ${title(entry)}`);
+        stages.forEach((other, slot) => position.add(new Option(`Stage ${slot + 1}`, slot)));
+        position.selectedIndex = index;
+        position.onchange = () => {
+          stages.splice(index, 1);
+          stages.splice(position.selectedIndex, 0, entry);
+          arrange();
+        };
+        const remove = element("button", "Remove");
+        remove.onclick = () => { stages.splice(index, 1); arrange(); };
+        line.append(position, remove);
+      }
+      item.append(line, element("p", `${mock.model} · ${dataset.dataset} · ${dataset.cases.length} cases`));
+      if (!editable) {
+        const limits = Object.entries(policy.settings).filter(([name, value]) => name !== "source" && value !== "")
+          .map(([name, value]) => `${human(name)}: ${value}`);
+        item.append(element("p", limits.join(" · ")), badge("Pending"));
+      }
+      list.append(item);
+    });
+  }
+  function review() {
+    find("#plan-step").textContent = "2 of 3 · Review stages";
+    find("#plan-editor").hidden = true;
+    status.textContent = stop.checked ? "Stop on policy failure" : "Continue on policy failure";
+    back.hidden = false;
+    next.textContent = "Run offline";
+    next.onclick = run;
+    showStages(false);
+  }
+  async function run() {
+    running = true;
+    interrupted = false;
+    back.hidden = true;
+    next.textContent = "Stop after stage";
+    next.onclick = () => { interrupted = next.disabled = true; };
+    close.disabled = true;
+    find("#plan-step").textContent = "3 of 3 · Results";
+    const rows = [];
+    let passed = 0, failed = 0, errors = 0;
+    for (const [index, entry] of stages.entries()) {
+      const item = find("#plan-stages").children[index];
+      const {mock, dataset, digest, policy} = entry.state;
+      let verdict = "Skipped", summary = "Not evaluated", fingerprint = "";
+      if (!interrupted) {
+        status.textContent = `Running stage ${index + 1} of ${stages.length}`;
+        item.lastElementChild.textContent = "Running";
+        try {
+          const result = await evaluateStage(entry);
+          const {counts, total, replay_sha256} = result.report;
+          verdict = result.status;
+          fingerprint = replay_sha256;
+          summary = `${counts.correct || 0}/${total} correct · ${counts.incomplete || 0} incomplete`;
+          if (verdict === "PASS") passed++;
+          else {
+            failed++;
+            summary += ` · Failed: ${result.report.gate.failures.map(human).join(", ")}`;
+            if (stop.checked) interrupted = true;
+          }
+          const current = projects.find(project => project.name === entry.name);
+          if (current.state === entry.state) rememberProjectResult(entry, result);
+        } catch (error) {
+          errors++;
+          verdict = "Error";
+          summary = error.message;
+          interrupted = true;
+        }
+      }
+      const tone = {PASS: "good", FAIL: "bad", Error: "bad", Skipped: "pending"};
+      item.lastElementChild.replaceWith(badge(verdict, tone[verdict]), element("p", summary));
+      rows.push([`${index + 1}. ${title(entry)}\n${mock.model}`, `${dataset.dataset}\n${digest}`,
+        policyText(dataset.dataset, policy.settings), verdict, verdict === "Error" ? "Stage error" : summary, fingerprint]);
+    }
+    const skipped = stages.length - passed - failed - errors;
+    status.textContent = `${passed} passed · ${failed} failed · ${counted(errors, "error")} · ${skipped} skipped`;
+    next.hidden = true;
+    back.hidden = download.hidden = false;
+    close.disabled = running = false;
+    download.onclick = () => downloadReport("Offline test plan", "test-plan.html",
+      `Synthetic mock results only. No history writes. ${status.textContent}`,
+      ["Stage / model", "Dataset / SHA-256", "Policy", "Verdict", "Cases", "Replay SHA-256"], rows);
+  }
+  add.onclick = () => { stages.push(versions[Number(picker.value)]); arrange(); };
+  back.onclick = arrange;
+  close.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (running) event.preventDefault(); };
+  dialog.onclose = () => {
+    find("#plan-stages").replaceChildren();
+    picker.replaceChildren();
+    add.onclick = back.onclick = next.onclick = download.onclick = null;
+    dialog.onclose = dialog.oncancel = close.onclick = null;
+  };
+  arrange();
+  dialog.showModal();
+};
+
+window.addEventListener("storage", event => {
+  if (!find("#actions").hidden && (!event.key || event.key.startsWith(draftPrefix))) {
+    projectResults.clear();
+    projectOverview();
+  }
+});
+
 function listDrafts() {
   find("#version-panel").replaceChildren();
   find("#version-panel").hidden = true;
   const list = find("#draft-list");
   list.replaceChildren();
-  const entries = [];
-  try {
-    for (const key of Object.keys(localStorage)) {
-      if (!key.startsWith(draftPrefix)) continue;
-      let draft;
-      try { draft = JSON.parse(localStorage.getItem(key)); } catch { draft = null; }
-      entries.push({key, draft});
-    }
-  } catch {
+  let entries;
+  try { entries = draftEntries(); } catch {
     list.append(element("p", "Browser storage is unavailable.", "meta"));
     return;
   }
   if (!entries.length) list.append(element("p", "No drafts saved at this address.", "meta"));
-  entries.sort((left, right) => right.draft?.saved - left.draft?.saved);
   const projects = entries.map(entry => entry.draft).filter(item => item?.action === "project");
   for (const {key, draft} of entries) {
     const row = element("div", null, "line");
@@ -1855,6 +2094,10 @@ function listDrafts() {
       if (!confirm(`Delete local draft “${label}”${scope}?`)) return;
       try {
         localStorage.removeItem(key);
+        if (draft?.action === "project") {
+          projectResults.delete(label);
+          projectOverview();
+        }
         listDrafts();
       } catch { info.textContent = "Cannot delete this draft."; }
     };

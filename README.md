@@ -382,6 +382,17 @@ bundled HTML, CSS and JavaScript without external requests or telemetry.
 It binds only to IPv4 loopback and has no login. Use it on a trusted machine:
 other local processes can read the displayed data. Do not forward the port.
 
+**Quality overview** shows the latest saved run for every combination of model,
+dataset name, dataset SHA-256 and source. A failed policy and a regression are
+separate signals. A regression is a previously correct case that is no longer
+correct, even if a different case improved and overall accuracy stayed flat.
+The overview compares each latest run with the most recently **saved** earlier
+pinned run in its series, not the most recently named pin. A run never serves
+as its own baseline. Without a matching pin, the series is **Not compared**.
+Select a row to inspect the pair or **Download HTML** for a standalone summary
+of all series, including baseline names, run IDs, revisions and fingerprints.
+Sidebar filters do not restrict this export. It does not include raw responses.
+
 The chart plots percent correct in save order for the same model, source and
 dataset fingerprint. Select a point or run to inspect it. The default comparison
 uses the previous run in that series. The selector also offers compatible runs
@@ -487,6 +498,27 @@ policy settings. It flags changed records and original attachments without
 printing their contents. **Restore A in editor** opens that version without
 overwriting anything. Save again to create a version or use another name to
 keep a separate project. **Delete** removes the project and all its versions.
+
+**Offline test plans.** With actions enabled, save a test project locally and
+close the editor. **Quality overview** lists current project versions separately
+from SQLite runs. Select a project to resume it. Its displayed score is for
+that saved version in the current page only. Reloading clears these scores;
+changing a version does not transfer its old verdict to the new version.
+
+1. Select **Build test plan**. Choose a current or earlier project version and
+  **Add stage**. Repeat for other versions. Use the stage numbers to reorder
+  them or **Remove** to drop one. Each version can appear once.
+2. Optionally enable **Stop after the first failed policy**. Choose **Review
+  plan** to check the order, models, case counts and thresholds. No scoring
+  occurs until you select **Run offline**.
+3. Each stage revalidates its dataset fingerprint and mock inputs, then scores
+  them against that version's policy. An input or processing error stops the
+  plan. **Stop after stage** finishes the current stage. Unrun stages are
+  marked **Skipped**, never passed. No stage writes to history or calls a model.
+4. Select **Download plan HTML** before closing the dialog. The standalone
+  report includes project names and versions, models, thresholds, counts,
+  failed limits, stage verdicts and dataset and replay fingerprints. It is
+  a summary of synthetic results, not a verified evidence bundle.
 
 **Project ZIP.** At review, select **Include project ZIP with raw mock inputs
 and reports** before running. Download **Project ZIP** from the result, even

@@ -370,6 +370,73 @@ function chart() {
   plot.replaceChildren(svg);
 }
 
+function downloadReport(title, filename, scope, columns, rows) {
+  const report = document.implementation.createHTMLDocument(title);
+  const encoding = report.createElement("meta");
+  encoding.charset = "utf-8";
+  report.head.prepend(encoding);
+  const style = element("style", `body{font:15px/1.5 'Segoe UI',sans-serif;color:#162f32;margin:3%}
+    table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+    th,td{text-align:left;vertical-align:top;border-bottom:1px solid #bdcdca;padding:8px;
+    overflow-wrap:anywhere;white-space:pre-line}th{background:#edf5f2}tr{break-inside:avoid}
+    @page{size:landscape} @media screen{table{min-width:900px}}`);
+  report.head.append(style);
+  const content = element("div");
+  table(content, columns, rows);
+  report.body.append(element("h1", title), element("p", `ModelWarden · Exported ${new Date().toISOString()}`),
+    element("p", scope), content);
+  const link = element("a");
+  link.download = filename;
+  link.href = URL.createObjectURL(new Blob(["<!doctype html>", report.documentElement.outerHTML], {type: "text/html;charset=utf-8"}));
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function savedOverview() {
+  const latest = runs.filter(run => run.overview).reverse();
+  find("#overview").hidden = !latest.length && find("#local-projects").hidden;
+  find("#saved-overview").hidden = !latest.length;
+  const rows = find("#overview-rows");
+  rows.replaceChildren();
+  find("#overview-count").textContent = latest.length ? ` · ${latest.length} saved series` : "";
+  const failed = latest.filter(run => !run.passed).length;
+  const regressed = latest.filter(run => run.overview.regressions).length;
+  const missing = latest.filter(run => !run.overview.baseline).length;
+  find("#overview-alerts").replaceChildren(badge(`${failed} failed policy`, failed ? "bad" : "good"),
+    badge(`${regressed} with regressions`, regressed ? "bad" : "good"), badge(`${missing} without baseline`));
+  const report = [];
+  for (const run of latest) {
+    const {baseline, regressions, improvements} = run.overview;
+    const reference = baseline ? pinLabel(baseline) : "No earlier baseline";
+    const changes = baseline ? `${counted(regressions, "regression")} · ${counted(improvements, "improvement")}` : "Not compared";
+    const row = element("button", null, "overview-row");
+    const identity = element("span");
+    identity.append(element("strong", run.model), element("small", `${run.dataset} · ${run.dataset_sha256.slice(0, 12)} · ${run.source}`));
+    const status = element("span");
+    status.append(badge(run.passed ? "Passed" : "Failed", run.passed ? "good" : "bad"),
+      element("small", `${percent(run)} · ${run.incomplete} incomplete`));
+    const comparison = element("span");
+    comparison.append(element("strong", changes, regressions ? "failure" : ""), element("small", reference));
+    row.append(identity, status, comparison);
+    row.onclick = () => {
+      resetRunFilters();
+      find('#tabs [data-panel="cases"]').click();
+      select(run, baseline ?? "");
+      find("#overview").open = false;
+      find("#before").focus();
+    };
+    rows.append(row);
+    report.push([`${run.model}\n${run.source}\n${run.revision || ""}`, `${run.dataset}\n${run.dataset_sha256}`,
+      `${run.saved_at}\n${run.id}`, `${run.passed ? "PASS" : "FAIL"}\n${run.correct}/${run.total} correct\n${run.incomplete} incomplete`,
+      `${reference}\n${baseline || ""}`, changes]);
+  }
+  find("#overview-download").onclick = () => downloadReport("Saved quality overview", "quality-overview.html",
+    `${latest.length} series · ${failed} failed policy · ${regressed} with regressions · ${missing} without baseline. ` +
+    "Latest saved run per model, dataset fingerprint and source compared with its most recent earlier pinned run. " +
+    "Verdicts use each run's saved policy. Mock results are synthetic.",
+    ["Model / source / revision", "Dataset / SHA-256", "Saved / run ID", "Policy / cases", "Baseline / ID", "Case changes"], report);
+}
+
 async function refresh(preferredId) {
   const ticket = ++requestId;
   try {
@@ -377,10 +444,12 @@ async function refresh(preferredId) {
     if (ticket !== requestId) return;
     runs = data.runs;
     pins = data.baselines;
+    savedOverview();
     find("#actions").hidden = !data.datasets;
     find("#new-evaluation").hidden = !data.datasets || !runs.length;
     find("#start").hidden = !data.datasets || !!runs.length;
     if (data.datasets) {
+      projectOverview();
       find(".mode").textContent = "Local · Actions enabled";
       find("#actions").onclick = () => openActions(data);
       find("#new-evaluation").onclick = () => openActions(data, "evaluate");
