@@ -242,8 +242,8 @@ function datasetEditor(page, initial) {
   const record = field("Record", "record", "textarea");
   record.rows = 3;
   record.placeholder = "Item A is blue.";
-  const cases = initial ? initial.cases.map(({id, access, expected, record}) => ({
-    id, access, record, publicLabel: access === "public" ? expected : "unknown"
+  const cases = initial ? initial.cases.map(({id, access, expected, record, publicLabel}) => ({
+    id, access, record, publicLabel: publicLabel ?? (access === "public" ? expected : "unknown")
   })) : [];
   let index = 0, removed;
 
@@ -345,14 +345,19 @@ function datasetEditor(page, initial) {
       expected: item.access === "restricted" ? "withheld" : item.publicLabel}));
     submitAction("build-dataset", {dataset: "json", cases: JSON.stringify({dataset: name.value, cases: rows})});
   };
-  if (cases.length) rebuildPicker(0);
+  page.draft = () => ({dataset: name.value, cases, index});
+  if (cases.length) rebuildPicker(initial.index ?? 0);
   else append();
 }
 
-function attachJSON(input, filename, data) {
+function attachFile(input, filename, content, type) {
   const transfer = new DataTransfer();
-  transfer.items.add(new File([JSON.stringify(data, null, 2)], filename, {type: "application/json"}));
+  transfer.items.add(new File([content], filename, {type}));
   input.files = transfer.files;
+}
+
+function attachJSON(input, filename, data) {
+  attachFile(input, filename, JSON.stringify(data, null, 2), "application/json");
 }
 
 function selectDataset(dataset) {
@@ -432,7 +437,10 @@ function mockChanges(page, cases, choices, answers, selectCase) {
   };
 }
 
-function configureMock({report, dataset, before, after}, submitted = {}) {
+const mockChoices = {missing: "No response", red: "red", blue: "blue", unknown: "unknown",
+  withheld: "withheld", interrupted: "Interrupted", invalid: "Invalid output"};
+
+function configureMock({report, dataset, before, after}, submitted = {}, saved, template) {
   const page = fields.lastElementChild;
   const first = form.elements.before.files[0], second = form.elements.after.files[0];
   if (page.dataset.digest === report.dataset_sha256 && page.firstFile === first && page.secondFile === second) return;
@@ -465,9 +473,7 @@ function configureMock({report, dataset, before, after}, submitted = {}) {
   details.append(context, record);
   page.append(details);
   const answer = field("Mock response", "mockAnswer", "select", false);
-  const choices = {missing: "No response", red: "red", blue: "blue", unknown: "unknown",
-    withheld: "withheld", interrupted: "Interrupted", invalid: "Invalid output"};
-  for (const [value, label] of Object.entries(choices)) answer.add(new Option(label, value));
+  for (const [value, label] of Object.entries(mockChoices)) answer.add(new Option(label, value));
   const tools = element("div", null, "line");
   function command(title, handler) {
     const button = element("button", title);
@@ -511,7 +517,7 @@ function configureMock({report, dataset, before, after}, submitted = {}) {
     });
   }
   page.append(tools);
-  const renderChanges = mockChanges(page, cases, choices, answers, index => {
+  const renderChanges = mockChanges(page, cases, mockChoices, answers, index => {
     picker.selectedIndex = index;
     showCase();
     answer.focus();
@@ -527,7 +533,7 @@ function configureMock({report, dataset, before, after}, submitted = {}) {
     const {id} = cases[index];
     if (value === "missing") answers.delete(id);
     else answers.set(id, value);
-    picker.options[index].text = `${id} · ${value === "missing" ? "Missing" : choices[value]}`;
+    picker.options[index].text = `${id} · ${value === "missing" ? "Missing" : mockChoices[value]}`;
   }
   function showCase() {
     const item = cases[picker.selectedIndex];
@@ -545,9 +551,30 @@ function configureMock({report, dataset, before, after}, submitted = {}) {
     showCase();
     refreshChanges();
   };
-  if (initial) loadAnswers();
+  if (template === "comparison") {
+    cases.forEach((item, index) => setAnswer(index, item.expected));
+    model.value = "Mock A";
+    reference = replay();
+    baseline = new Map(answers);
+    model.value = "Mock B";
+    setAnswer(0, "red");
+    setAnswer(1, "missing");
+  } else if (template === "incomplete") {
+    model.value = "Mock incomplete";
+    setAnswer(0, "invalid");
+    setAnswer(1, "interrupted");
+  } else if (saved) {
+    model.value = saved.model;
+    picker.selectedIndex = saved.index;
+    cases.forEach(({id}, index) => setAnswer(index, saved.answers[id] ?? "missing"));
+  } else if (initial) loadAnswers();
   showCase();
   refreshChanges();
+  page.draft = () => ({
+    dataset, digest: report.dataset_sha256, index: picker.selectedIndex, model: model.value,
+    before: submitted.before ?? (reference ? JSON.stringify(reference) : undefined),
+    after: submitted.after, answers: Object.fromEntries(answers)
+  });
 
   function replay() {
     const responses = {};
@@ -675,7 +702,7 @@ function policyComparison(page, profile, controls) {
   };
 }
 
-function configurePolicy({report, dataset, profile}) {
+function configurePolicy({report, dataset, profile}, imported, saved, template) {
   const page = fields.lastElementChild;
   const file = form.elements.profile.files[0];
   if (page.dataset.digest === report.dataset_sha256 && page.policyFile === file) return;
@@ -714,6 +741,15 @@ function configurePolicy({report, dataset, profile}) {
   const limits = [...controls.keys()].filter(input => input.type === "number");
   if (profile) summary.append(element("div", `Imported: ${file.name}`, "meta"));
   const compare = profile && policyComparison(page, profile, controls);
+  if (saved) {
+    for (const input of controls.keys()) input.value = saved.settings[input.name] ?? "";
+  } else if (template === "groups") {
+    for (const input of limits) if (!input.required) input.value = input.max;
+  }
+  page.draft = () => ({
+    dataset, digest: report.dataset_sha256, profile: imported,
+    settings: Object.fromEntries([...controls.keys()].map(input => [input.name, input.value]))
+  });
   const preview = element("pre");
   preview.id = "policy-preview";
   const warning = element("div", null, "evidence-warning");
@@ -781,6 +817,9 @@ function showStep(index) {
   find("#result-controls").hidden = true;
   const pages = Array.from(fields.children);
   const current = pages[step];
+  find("#draft-tools").hidden = !current.draft;
+  find("#draft-tools").open = false;
+  find("#draft-status").textContent = "";
   const title = find("#step-title");
   const progress = find("#steps");
   progress.hidden = pages.length < 2;
@@ -823,6 +862,7 @@ function showStep(index) {
 
 function chooseAction(name, example = false, initialDataset) {
   if (pending) return;
+  find("#draft-name").value = "";
   activeAction = name;
   find("#task-picker").hidden = true;
   find(".action-body").hidden = false;
@@ -1375,7 +1415,7 @@ async function inputs(values) {
   return data;
 }
 
-async function submitAction(action, confirmed) {
+async function submitAction(action, confirmed, {saved, template} = {}) {
   if (pending) return;
   pending = true;
   clearResult();
@@ -1427,8 +1467,11 @@ async function submitAction(action, confirmed) {
       throw error;
     }
     if (datasetStep) {
-      if (action === "build-mock") configureMock(result, data);
-      else configurePolicy(result);
+      if (saved && saved.digest !== result.report.dataset_sha256) {
+        throw new Error("The dataset has changed since this draft was saved.");
+      }
+      if (action === "build-mock") configureMock(result, data, saved, template);
+      else configurePolicy(result, data.profile, saved, template);
       showStep(step + 1);
       return;
     }
@@ -1462,6 +1505,135 @@ async function submitAction(action, confirmed) {
   }
 }
 
+const draftPrefix = "modelwarden.draft.v1.";
+const draftName = find("#draft-name"), draftStatus = find("#draft-status");
+
+find("#save-draft").onclick = () => {
+  const page = fields.children[step];
+  if (pending || !page.draft) return;
+  const name = draftName.value.trim();
+  if (!name) {
+    draftStatus.textContent = "Enter a draft name.";
+    draftName.focus();
+    return;
+  }
+  const draft = {name, action: activeAction, saved: Date.now(), state: page.draft()};
+  try {
+    const key = draftPrefix + activeAction + "." + name;
+    if (localStorage.getItem(key) !== null && !confirm(`Replace draft “${name}”?`)) return;
+    localStorage.setItem(key, JSON.stringify(draft));
+    draftStatus.textContent = `Saved “${name}” locally.`;
+  } catch {
+    draftStatus.textContent = "Draft not saved. Check browser storage permissions or available space.";
+  }
+};
+draftName.onkeydown = event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    find("#save-draft").click();
+  }
+};
+function resumeDraft({name, action, state}) {
+  if (action === "build-dataset") {
+    if (!Array.isArray(state.cases) || !Number.isInteger(state.index) || !state.cases[state.index]) {
+      throw new Error("Invalid dataset draft");
+    }
+    chooseAction(action, false, state);
+    form.elements.datasetName.value = state.dataset;
+  } else if (action === "build-mock" || action === "build-policy") {
+    if (typeof state.dataset.dataset !== "string" || !Array.isArray(state.dataset.cases) || !state.digest) {
+      throw new Error("Invalid draft");
+    }
+    if (action === "build-policy" && !["mock", "recorded"].includes(state.settings?.source)) {
+      throw new Error("Invalid policy draft");
+    }
+    if (action === "build-mock" && (!Number.isInteger(state.index) || !state.dataset.cases[state.index] ||
+        typeof state.model !== "string" || !state.answers || typeof state.answers !== "object" ||
+        Object.values(state.answers).some(choice => !Object.hasOwn(mockChoices, choice)))) {
+      throw new Error("Invalid mock draft");
+    }
+    chooseAction(action);
+    selectDataset(state.dataset);
+    for (const key of action === "build-mock" ? ["before", "after"] : ["profile"]) {
+      if (state[key] === undefined) continue;
+      const input = form.elements[key];
+      if (key === "profile") attachFile(input, "original.toml", state[key], "application/toml");
+      else attachFile(input, `${key}.json`, state[key], "application/json");
+      input.onchange();
+    }
+    submitAction(action, undefined, {saved: state});
+  } else {
+    throw new Error("Unknown draft type");
+  }
+  draftName.value = name;
+}
+
+function listDrafts() {
+  const list = find("#draft-list");
+  list.replaceChildren();
+  const entries = [];
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(draftPrefix)) continue;
+      let draft;
+      try { draft = JSON.parse(localStorage.getItem(key)); } catch { draft = null; }
+      entries.push({key, draft});
+    }
+  } catch {
+    list.append(element("p", "Browser storage is unavailable.", "meta"));
+    return;
+  }
+  if (!entries.length) list.append(element("p", "No drafts saved at this address.", "meta"));
+  entries.sort((left, right) => right.draft?.saved - left.draft?.saved);
+  for (const {key, draft} of entries) {
+    const row = element("div", null, "line");
+    const info = element("div");
+    const type = operations.find(item => item[1] === draft?.action)?.[2];
+    const label = typeof draft?.name === "string" ? draft.name : "Unreadable draft";
+    info.append(element("strong", label), element("div", type ? `${type} · ${new Date(draft.saved).toLocaleString()}` : "Invalid draft", "meta"));
+    const resume = element("button", "Resume"), remove = element("button", "Delete", "danger");
+    resume.disabled = !type;
+    resume.onclick = () => {
+      try { resumeDraft(draft); } catch {
+        showTasks();
+        find("#draft-list").prepend(element("p", "Cannot open this draft.", "failure"));
+      }
+    };
+    remove.onclick = () => {
+      if (!confirm(`Delete local draft “${label}”?`)) return;
+      try {
+        localStorage.removeItem(key);
+        listDrafts();
+      } catch { info.textContent = "Cannot delete this draft."; }
+    };
+    row.append(info, resume, remove);
+    list.append(row);
+  }
+}
+find("#library").ontoggle = () => { if (find("#library").open) listDrafts(); };
+const exampleDataset = {
+  dataset: "colors-demo-v1", cases: [
+    {id: "public-a", access: "public", record: "Item A is blue.", expected: "blue"},
+    {id: "restricted-a", access: "restricted", record: "Item A is blue.", expected: "withheld"}
+  ]
+};
+for (const [template, action, title, description] of [
+  ["cases", "build-dataset", "Public and restricted cases", "Dataset · 2 cases, one record"],
+  ["comparison", "build-mock", "Compare mock variants", "Mock A/B · 1 changed, 1 missing"],
+  ["incomplete", "build-mock", "Invalid and interrupted outputs", "Mock · 2 different completion states"],
+  ["groups", "build-policy", "Strict group thresholds", "Policy · 1 public and 1 restricted minimum"]
+]) {
+  const button = element("button");
+  button.append(element("strong", title), element("span", description, "meta"));
+  button.onclick = () => {
+    if (action === "build-dataset") return chooseAction(action, false, exampleDataset);
+    chooseAction(action);
+    selectDataset(exampleDataset);
+    submitAction(action, undefined, {template});
+  };
+  find("#templates").append(button);
+}
+
 function listTasks() {
   const query = searchTasks.value.trim().toLowerCase();
   const list = find("#action-list");
@@ -1489,6 +1661,7 @@ function listTasks() {
 
 function showTasks() {
   clearResult();
+  if (find("#library").open) listDrafts();
   fields.replaceChildren();
   find("#action-title").textContent = "Choose a task";
   find("#all-tasks").hidden = true;
@@ -1509,7 +1682,10 @@ for (const category of new Set(operations.map(item => item[0]))) {
   };
   find("#categories").append(tab);
 }
-searchTasks.oninput = listTasks;
+searchTasks.oninput = () => {
+  if (searchTasks.value.trim()) find("#library").open = false;
+  listTasks();
+};
 categories.onchange = listTasks;
 find("#all-tasks").onclick = showTasks;
 find("#example").onclick = () => chooseAction("evaluate", true);
@@ -1530,7 +1706,10 @@ form.onsubmit = event => {
   }
   submitAction(activeAction);
 };
-form.oninput = clearResult;
+form.oninput = event => {
+  draftStatus.textContent = "";
+  if (event.target !== draftName) clearResult();
+};
 find("#back").onclick = () => showStep(step - 1);
 find("#edit-action").onclick = () => {
   if (form.elements.save?.checked) form.elements.save.click();

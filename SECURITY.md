@@ -24,6 +24,13 @@ database before cleanup. Selected inputs are processed locally and some are
 written to temporary files for the duration of the action. Temporary file
 cleanup is not secure erasure. Stop the server when finished.
 
+**Save locally** stores unencrypted editor drafts in browser local storage,
+including case records, imported mock responses and policy files. A draft is
+scoped to the browser profile and origin, not the SQLite database. Another
+application served from the same address and port could read it. Use only
+synthetic data, delete drafts when finished and clear site data on shared
+machines. Deleting evaluation history does not remove browser drafts.
+
 ## Reporting a vulnerability
 
 Use GitHub's private vulnerability reporting on this repository

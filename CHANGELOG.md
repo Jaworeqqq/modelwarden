@@ -5,6 +5,9 @@ cadence.
 
 ## Unreleased
 
+- **Drafts & templates** in the opt-in dashboard adds four synthetic examples
+  and explicit local save, resume and deletion for dataset, mock and policy
+  editors. Drafts use unencrypted browser storage, not the history database.
 - **Create mock responses** builds a synthetic replay for a validated dataset.
   Choose labels, simulate missing, interrupted or invalid responses, export JSON
   or review pass criteria before running an offline evaluation. Import one or

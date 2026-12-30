@@ -101,12 +101,29 @@ button:disabled{opacity:.6;cursor:wait}
 #all-tasks:before,#action-list button:after,.start-options button:after{content:"";display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(-135deg);margin-right:6px}
 .task-tools{padding:16px 22px}
 #task-search{flex:1;min-width:120px}
+#library,#draft-tools{border-top:1px solid var(--line);overflow-wrap:anywhere}
+#library{padding:0 22px;background:#f5f8f7}
+#library[open]{padding-bottom:16px}
+#library summary,#draft-tools summary{cursor:pointer;padding:12px 0;font-weight:600;color:var(--teal)}
+#library h3{font-size:15px;margin:6px 0 8px}
+#draft-list{max-height:25dvh;overflow:auto;margin-bottom:14px}
+#draft-list .line{border-bottom:1px solid var(--line);padding:8px 0}
+#draft-list .line>div{flex:1 1 190px;min-width:0}
+#templates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#templates button{display:grid;gap:3px;text-align:left;white-space:normal;padding:12px}
+#templates .meta{font-weight:400}
+#draft-tools{margin-top:18px}
+#draft-tools .line{margin-top:12px;align-items:end}
+#draft-tools label{flex:1 1 190px;min-width:0}
+#draft-status:not(:empty){margin-top:8px;font-size:14px}
+@media(max-width:520px){#templates{grid-template-columns:minmax(0,1fr)}#library{padding-inline:16px}}
 .action-layout{display:grid;grid-template-columns:180px minmax(0,1fr);border-top:1px solid var(--line)}
 #categories{background:#f5f8f7;border-right:1px solid var(--line);padding:12px 10px}
 #categories button{width:100%;text-align:left;border:0;background:transparent;padding:11px 12px}
 #categories button:hover,#action-list button:enabled:hover{background:var(--wash)}
 #categories button[aria-pressed=true]{color:#005c4d;background:#dcefe8;font-weight:600;box-shadow:inset 3px 0 var(--teal)}
 #action-list{height:min(440px,calc(90dvh - 154px));overflow:auto;padding:6px 16px}
+#library[open]+.action-layout #action-list{height:auto;max-height:none;overflow:visible}
 #action-list button{width:100%;display:grid;grid-template-columns:1fr auto;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:13px 10px;gap:2px 8px;font-size:15px}
 #action-list button:disabled{cursor:not-allowed;color:var(--muted);opacity:1;background:white}
 #action-list button:enabled:after,.start-options button:after{grid-column:2;grid-row:1/3;align-self:center;transform:rotate(45deg);color:var(--teal)}

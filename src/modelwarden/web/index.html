@@ -90,6 +90,13 @@
         <input type="search" id="task-search" aria-label="Search all tasks" placeholder="Search all tasks">
         <button id="example" class="primary">Try an example</button>
       </div>
+      <details id="library">
+        <summary>Drafts &amp; templates</summary>
+        <h3>Local drafts</h3>
+        <div id="draft-list"></div>
+        <h3>Test templates</h3>
+        <div id="templates"></div>
+      </details>
       <div class="action-layout">
         <nav id="categories" aria-label="Task groups"></nav>
         <select id="category-select" aria-label="Task group"></select>
@@ -101,6 +108,15 @@
         <h3 id="step-title" tabindex="-1"></h3>
         <form id="action-form" novalidate>
           <fieldset id="action-fields"></fieldset>
+          <details id="draft-tools" hidden>
+            <summary>Save draft</summary>
+            <p class="meta">Stored unencrypted in this browser at this address, including case records and imported data.</p>
+            <div class="line">
+              <label>Draft name<input id="draft-name" type="text" maxlength="80" autocomplete="off"></label>
+              <button type="button" id="save-draft">Save locally</button>
+            </div>
+            <p id="draft-status" role="status"></p>
+          </details>
           <div class="line step-controls">
             <button id="back" type="button">Back</button>
             <button class="primary" id="execute" type="submit"></button>

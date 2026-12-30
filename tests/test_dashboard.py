@@ -394,6 +394,163 @@ def test_compare_equal_scores(dashboard_page):
     ])
 
 
+def test_dataset_draft_lifecycle(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.set_viewport_size({"width": 320, "height": 740})
+    posts = []
+    page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_role("button", name="Public and restricted cases").click()
+    page.select_option("[name=casePicker]", "1")
+    page.fill("[name=record]", "")
+    page.fill("[name=caseId]", "restricted-")
+    assert page.evaluate("localStorage.length") == 0
+    page.click("#draft-tools summary")
+    page.click("#save-draft")
+    expect(page.locator("#draft-name")).to_be_focused()
+    page.fill("#draft-name", "Case draft")
+    page.press("#draft-name", "Enter")
+    expect(page.locator("#draft-status")).to_contain_text("Saved")
+    page.fill("[name=record]", "Unsaved change")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.click("#save-draft")
+    page.reload()
+    page.click("#actions")
+    page.click("#library summary")
+    expect(page.locator("#draft-list")).to_contain_text("Case draft")
+    assert page.locator("#library").evaluate("el => el.scrollWidth <= el.clientWidth")
+    page.get_by_role("button", name="Resume").click()
+    expect(page.locator("[name=casePicker]")).to_have_value("1")
+    expect(page.locator("[name=caseId]")).to_have_value("restricted-")
+    expect(page.locator("[name=record]")).to_have_value("")
+    page.click("#execute")
+    expect(page.locator("[name=caseId]")).to_be_focused()
+    page.click("#draft-tools summary")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#save-draft")
+    page.click("#all-tasks")
+    expect(page.locator("#draft-list .line")).to_have_count(1)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Delete").click()
+    expect(page.locator("#draft-list")).to_contain_text("No drafts")
+    assert posts == []
+    assert page.evaluate("localStorage.length") == 0
+
+
+def test_mock_and_policy_drafts(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    posts = []
+
+    def track(request):
+        if request.method == "POST":
+            posts.append(request.url.rsplit("/", 1)[-1])
+
+    page.on("request", track)
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_role("button", name="Compare mock variants").click()
+    expect(page.locator(".mock-changes")).to_contain_text("1 changed")
+    page.select_option("[name=mockCase]", "restricted-a")
+    page.select_option("[name=mockAnswer]", "interrupted")
+    page.fill("[name=mockModel]", "Work in progress")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Mock draft")
+    page.click("#save-draft")
+    page.click("#all-tasks")
+    page.get_by_role("button", name="Strict group thresholds").click()
+    expect(page.locator("#policy-preview")).to_contain_text("min_restricted_correct = 1")
+    page.fill("[name=min_correct]", "")
+    page.fill("[name=min_public_correct]", "0")
+    page.select_option("[name=source]", "recorded")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Policy draft")
+    page.click("#save-draft")
+    page.reload()
+    page.click("#actions")
+    page.click("#library summary")
+    rows = page.locator("#draft-list .line")
+    expect(rows).to_have_count(2)
+    rows.filter(has_text="Policy draft").get_by_text("Resume").click()
+    expect(page.locator("[name=source]")).to_have_value("recorded")
+    expect(page.locator("[name=min_correct]")).to_have_value("")
+    expect(page.locator("[name=min_public_correct]")).to_have_value("0")
+    expect(page.locator("#execute")).to_be_disabled()
+    page.fill("[name=min_correct]", "1")
+    expect(page.locator("#policy-preview")).to_contain_text("min_public_correct = 0")
+    page.click("#all-tasks")
+    rows.filter(has_text="Mock draft").get_by_text("Resume").click()
+    expect(page.locator("[name=mockCase]")).to_have_value("restricted-a")
+    expect(page.locator("[name=mockAnswer]")).to_have_value("interrupted")
+    expect(page.locator(".mock-changes")).to_contain_text("2 changed")
+    expect(page.locator(".mock-changes")).to_contain_text("A: Mock A")
+    expect(page.locator("[name=mockModel]")).to_have_value("Work in progress")
+    assert posts == ["dataset"] * 4
+    assert db.read_bytes() == original
+
+
+def test_policy_draft_import_and_dataset_change(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.click("#actions")
+    page.click("button[value=build-policy]")
+    page.set_input_files("[name=profile]", {
+        "name": "limits.toml", "mimeType": "application/toml",
+        "buffer": (b'dataset = "label-policy-v1"\nsource = "mock"\nmin_correct = 90\n'
+                   b'max_incomplete = 1\nmax_unexpected_answer = 0\n'),
+    })
+    page.click("#execute")
+    page.fill("[name=min_correct]", "89")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Policy with baseline")
+    page.click("#save-draft")
+    page.reload()
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_role("button", name="Resume").click()
+    expect(page.locator("[name=min_correct]")).to_have_value("89")
+    page.get_by_role("button", name="Restore imported values").click()
+    expect(page.locator("[name=min_correct]")).to_have_value("90")
+    page.evaluate("""() => {
+        const key = localStorage.key(0);
+        const draft = JSON.parse(localStorage.getItem(key));
+        draft.state.digest = '0'.repeat(64);
+        localStorage.setItem(key, JSON.stringify(draft));
+    }""")
+    page.click("#all-tasks")
+    page.get_by_role("button", name="Resume").click()
+    expect(page.locator("#action-message")).to_contain_text("dataset has changed")
+    expect(page.locator("#draft-tools")).to_be_hidden()
+
+
+def test_draft_storage_unavailable(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.evaluate("""Object.defineProperty(window, 'localStorage', {
+        get() { throw new DOMException('Storage blocked', 'SecurityError'); }
+    })""")
+    page.click("#actions")
+    page.click("#library summary")
+    expect(page.locator("#draft-list")).to_contain_text("storage is unavailable")
+    page.get_by_role("button", name="Invalid and interrupted outputs").click()
+    expect(page.locator("[name=mockAnswer]")).to_have_value("invalid")
+    page.get_by_role("button", name="Next case", exact=True).click()
+    expect(page.locator("[name=mockAnswer]")).to_have_value("interrupted")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Unavailable")
+    page.click("#save-draft")
+    expect(page.locator("#draft-status")).to_contain_text("Draft not saved")
+    expect(page.locator("[name=mockAnswer]")).to_have_value("interrupted")
+
+
 def test_dataset_builder_export(dashboard_page, tmp_path):
     from playwright.sync_api import expect
 

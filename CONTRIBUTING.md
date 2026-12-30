@@ -32,6 +32,9 @@ downloads through the core loader, and handoff to an unsaved evaluation.
 Mock replay tests cover both schema versions, incomplete and invalid responses,
 mock-only import, response preservation, variant snapshots, pre-score differences,
 SDK scoring of downloaded JSON and the full dataset-to-report workflow.
+Draft tests reload each editor, verify explicit replacement and deletion,
+check the original policy and dataset fingerprint, and exercise the four
+templates and blocked browser storage without saving a score.
 Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:

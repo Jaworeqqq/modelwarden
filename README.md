@@ -442,6 +442,29 @@ result, **Review and save** returns to the final step. Only **Run and save**
 reruns the evaluation and saves a score. JSON, gate JSON, JUnit XML, HTML and
 CSV downloads are available even without saving the run.
 
+**Drafts and templates.** Open **All tasks** > **Drafts & templates** to start
+with two synthetic cases, compare mock variants, inspect invalid and interrupted
+outputs or edit a policy with separate public and restricted minimums. Each
+template opens an editable example without scoring a replay or saving a run.
+
+1. Choose **Compare mock variants**. Change the missing `restricted-a` response
+  to `withheld` and check that only `public-a` differs from the reference.
+2. Expand **Save draft**, enter a name and select **Save locally**. This also
+  works in the dataset and policy editors, including unfinished cases and blank
+  thresholds. Nothing is saved automatically. Saving under the same name in
+  the same editor asks before replacing the previous draft.
+3. After reloading, open **All tasks** > **Drafts & templates** and choose
+  **Resume**. Mock and policy drafts revalidate their inputs against the local
+  server and check the dataset fingerprint before restoring edits. Use **Delete**
+  to remove a draft. Neither operation changes evaluation history.
+
+Drafts are **unencrypted browser storage**, separate from SQLite. They can
+include records, raw mock replays and the imported TOML file. Use synthetic
+data and a trusted browser profile. Reopen the same address **and port** to
+resume. `--port 0` can pick a different port on restart; reuse the printed port
+with `--port NUMBER`. Storage is shared across databases at the same origin.
+For a portable copy, export the validated dataset, mock replay or policy.
+
 **Create a dataset.** Open **All tasks** > **Data and packs** > **Create a dataset**.
 To reproduce `examples/colors.jsonl`, name the dataset `colors-demo-v1` and
 enter `Item A is blue.` as the record for both cases:
@@ -461,8 +484,8 @@ enter `Item A is blue.` as the record for both cases:
 To edit a file, use **Check a dataset** > **Custom dataset**, upload JSON or
 JSONL, validate it and select **Edit cases**. Built-ins open as renamed copies.
 Changing a record, ID, label, access level or dataset name changes the fingerprint.
-Use a matching version 2 replay for the revised cases. Drafts are temporary:
-download the cases before leaving the task to keep a local copy.
+Use a matching version 2 replay for the revised cases. Save a local draft or
+download the cases before leaving the task to keep your edits.
 
 **Create mock responses.** After validating the two cases above, select
 **Create mock responses**. Alternatively, open **All tasks** > **Evaluation** >
@@ -505,7 +528,7 @@ the responses or saving a run.
 
 With only A, the draft starts as a copy of A. With only B or no imports,
 choose **Set as variant A** to freeze the current draft before editing further.
-Download the draft before switching tasks to keep an editable copy.
+Save a draft before switching tasks to keep both variants and the selected case.
 
 **Create a policy.** In **All tasks**, choose **Create a policy**. Pick a
 built-in dataset or upload JSON or JSONL, then select **Check dataset**. The
