@@ -1,8 +1,12 @@
 """Local dashboard operations on submitted data and the configured history store."""
 
+import hashlib
+import json
 from base64 import b64decode, b64encode
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from modelwarden import cli, sdk
 from modelwarden.core import control_packs, datasets, evaluation, history, stream
@@ -11,7 +15,7 @@ from modelwarden.reporters import evidence
 from modelwarden.reporters.evaluation import pack_summary, render
 
 _FIELDS = {
-    "evaluate": "dataset cases replay profile minimum save revision",
+    "evaluate": "dataset cases replay profile minimum save revision project_zip",
     "compare": "dataset cases before after profile",
     "review": "dataset cases before after profile",
     "consistency": "dataset cases before after",
@@ -80,6 +84,42 @@ def _impact(path: Path, selected: datasets.Dataset, raw: str) -> dict:
                 "failures": failures,
             })
     return _result({"profile": profile, "runs": runs, "excluded": total - len(runs)})
+
+
+def _project_archive(selected: datasets.Dataset, data: dict, response: dict) -> str:
+    """Package the evaluated mock inputs, not browser history or unevaluated edits."""
+    if response["report"]["source"] != "mock" or "profile" not in data:
+        raise ValueError("A project ZIP requires a mock replay and policy")
+    profile = evaluation.load_profile(data["profile"], selected)
+    settings = {key: str(value) for key, value in profile.items() if key != "dataset"}
+    project = {
+        "dataset": selected.document(), "digest": selected.digest, "step": 3,
+        "mock": {"model": response["report"]["model"], "index": 0, "before": data["replay"],
+                 "answers": evaluation.mock_answers(data["replay"], selected)},
+        "policy": {"settings": settings, "profile": data["profile"]},
+    }
+
+    def encode(value: dict) -> bytes:
+        return json.dumps(value, ensure_ascii=False, indent=2).encode()
+
+    files = {
+        "project.json": encode({"format": "modelwarden-project", "version": 1, "project": project}),
+        "dataset.json": encode(project["dataset"]), "replay.json": data["replay"].encode(),
+        "policy.toml": data["profile"].encode(), "report.json": encode(response["report"]),
+        "gate.json": encode(response["gate"]), "junit.xml": response["junit"].encode(),
+        "report.html": response["html"].encode(), "report.csv": response["csv"].encode(),
+    }
+    if len(files["project.json"]) > 8 * 1024 * 1024:
+        raise ValueError("Project JSON exceeds 8 MiB. Run again without the project ZIP.")
+    files["manifest.json"] = encode({
+        "format": "modelwarden-project-archive", "version": 1, "status": response["status"],
+        "sha256": {name: hashlib.sha256(content).hexdigest() for name, content in files.items()},
+    })
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(ZipInfo(name), content, compress_type=ZIP_DEFLATED)
+    return b64encode(buffer.getvalue()).decode("ascii")
 
 
 def _run(path: Path, action: str, data: dict, work: Path) -> dict:
@@ -151,6 +191,8 @@ def _run(path: Path, action: str, data: dict, work: Path) -> dict:
         response = _result(result.score, "PASS" if result.passed else "FAIL", gate=result.gate,
                            junit=result.junit(), html=render([result.score], "html"),
                            csv=render([result.score], "csv"))
+        if data.get("project_zip"):
+            response["project_zip"] = _project_archive(selected, data, response)
         if data.get("save") is True:
             response["run_id"] = history.save(path, result.score, selected.digest,
                                               revision=data.get("revision"), minimum=minimum)
@@ -175,9 +217,9 @@ def execute(path: Path, action: str, data: dict) -> dict:
     if data.keys() - set(_FIELDS[action].split()):
         raise ValueError("Unsupported operation or field")
     for key, value in data.items():
-        if key == "save":
+        if key in ("save", "project_zip"):
             if type(value) is not bool:
-                raise ValueError("Invalid save option")
+                raise ValueError(f"Invalid {key} option")
         elif key not in ("minimum", "keep", "confirm") and not isinstance(value, str):
             raise ValueError("Expected text input")
     with TemporaryDirectory() as directory:

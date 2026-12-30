@@ -5,6 +5,12 @@ cadence.
 
 ## Unreleased
 
+- **Project versions** compares configurations across local projects and
+  restores any of the last six saves in the editor without overwriting a draft.
+- **Quality** groups compatible saved runs by model, with accuracy trends,
+  incomplete counts, saved verdicts and JSON export in both dashboard modes.
+- **Project ZIP** optionally packages evaluated mock inputs, a reopenable
+  project, reports and SHA-256 checksums separately from evidence bundles.
 - **Create a test project** connects dataset validation, mock editing, policy
   settings and explicit evaluation in one dashboard workflow. Save the project
   locally or reopen a portable JSON copy without restoring history consent.

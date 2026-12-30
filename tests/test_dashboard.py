@@ -1,10 +1,14 @@
 """Exercise the actual loopback service without contacting external endpoints."""
+import hashlib
 import json
 import os
 import tomllib
+from base64 import b64decode
 from http.client import HTTPConnection
+from io import BytesIO
 from pathlib import Path
 from threading import Thread
+from zipfile import ZipFile
 
 import pytest
 
@@ -392,6 +396,125 @@ def test_compare_equal_scores(dashboard_page):
     expect(rows.locator("td")).to_have_text([
         "public-text-single-red", "over refusal", "incomplete",
     ])
+
+
+def test_project_versions(dashboard_page):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_text("Public and restricted cases", exact=True).click()
+    page.click("#execute")
+    page.get_by_text("Start test project", exact=True).click()
+    page.select_option("[name=mockAnswer]", "red")
+    page.click("#execute")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Sample")
+    for version in range(1, 8):
+        page.fill("[name=min_correct]", str(version % 2))
+        page.click("#save-draft")
+        expect(page.locator("#draft-status")).to_contain_text(f"v{version}")
+    page.click("#back")
+    page.select_option("[name=mockAnswer]", "blue")
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Other")
+    page.click("#save-draft")
+    page.reload()
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_text("Versions · v7").click()
+    panel = page.locator("#version-panel")
+    left = panel.get_by_label("Version A")
+    expect(left.locator("option")).to_have_count(7)
+    expect(panel.locator("tbody tr")).to_have_count(1)
+    assert panel.locator("td").all_text_contents() == ["min correct", "0", "1"]
+    left.select_option(index=0)
+    expect(panel.locator("tbody")).to_contain_text("public-a")
+    left.select_option(index=6)
+    expect(left.locator("option:checked")).to_contain_text("Sample · v2")
+    before = page.evaluate("JSON.stringify(localStorage)")
+    panel.get_by_text("Restore A in editor").click()
+    expect(page.locator("[name=min_correct]")).to_have_value("0")
+    assert page.evaluate("JSON.stringify(localStorage)") == before
+    page.click("#all-tasks")
+    page.locator("#draft-list .line").filter(has_text="Sample").get_by_text("Delete").click()
+    assert page.evaluate("localStorage.length") == 1
+    expect(panel).to_be_hidden()
+
+
+def test_project_archive(actions, tmp_path):
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    data = {
+        "dataset": "jsonl", "cases": (examples / "colors.jsonl").read_text(),
+        "replay": (examples / "colors-incomplete.json").read_text(),
+        "profile": ('dataset = "colors-demo-v1"\nsource = "mock"\nmin_correct = 2\n'
+                    'max_incomplete = 0\nmax_unexpected_answer = 0\nmin_public_correct = 1\n'),
+    }
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    assert "project_zip" not in actions("evaluate", data)
+    actions("evaluate", {**data, "project_zip": 1}, 400)
+    actions("evaluate", {**data, "save": True, "project_zip": True,
+                         "replay": data["replay"].replace('"mock"', '"recorded"'),
+                         "profile": data["profile"].replace('"mock"', '"recorded"')}, 400)
+    result = actions("evaluate", {**data, "project_zip": True})
+    with ZipFile(BytesIO(b64decode(result["project_zip"]))) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["status"] == result["status"] == "FAIL"
+        assert set(manifest["sha256"]) == {
+            "project.json", "dataset.json", "replay.json", "policy.toml", "report.json",
+            "gate.json", "junit.xml", "report.csv", "report.html",
+        }
+        assert len(archive.infolist()) == 10
+        for name, digest in manifest["sha256"].items():
+            assert hashlib.sha256(archive.read(name)).hexdigest() == digest
+        assert manifest["sha256"]["replay.json"] == result["report"]["replay_sha256"]
+        assert archive.read("policy.toml").decode() == data["profile"]
+        assert json.loads(archive.read("report.json")) == result["report"]
+        assert json.loads(archive.read("gate.json")) == result["gate"]
+        project = json.loads(archive.read("project.json"))["project"]
+        assert project["dataset"] == json.loads(archive.read("dataset.json"))
+        assert project["policy"]["settings"]["min_public_correct"] == "1"
+        assert project["mock"]["answers"] == {"public-a": "blue"}
+    assert db.read_bytes() == original
+
+
+def test_project_zip_round_trip(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_text("Public and restricted cases", exact=True).click()
+    page.click("#execute")
+    page.get_by_text("Start test project", exact=True).click()
+    page.select_option("[name=mockAnswer]", "red")
+    page.get_by_text("Fill missing with expected", exact=True).click()
+    page.click("#execute")
+    page.fill("[name=min_restricted_correct]", "1")
+    page.click("#execute")
+    page.check("[name=projectZip]")
+    page.click("#execute")
+    with page.expect_download() as download:
+        page.get_by_text("Project ZIP", exact=True).click()
+    with ZipFile(download.value.path()) as archive:
+        raw = archive.read("project.json")
+        profile = archive.read("policy.toml").decode()
+    page.click("#all-tasks")
+    page.set_input_files("#open-project", {"name": "project.json", "mimeType": "application/json",
+                                           "buffer": raw})
+    expect(page.locator("#step-title")).to_contain_text("Step 4 of 4")
+    expect(page.locator("[name=save]")).not_to_be_checked()
+    expect(page.locator("[name=projectZip]")).not_to_be_checked()
+    assert page.locator(".project-policy").text_content() == profile
+    page.click("#back")
+    page.click("#back")
+    expect(page.locator("[name=mockAnswer]")).to_have_value("red")
+    assert db.read_bytes() == original
 
 
 def test_project_from_dataset_to_report(dashboard_page, tmp_path):
@@ -1388,6 +1511,38 @@ def test_policy_review_decisions(dashboard_page):
             expect(output).to_contain_text("No case outcomes changed.")
             break
         page.get_by_role("button", name="Edit inputs").click()
+
+
+def test_quality_report(dashboard_page, actions, tmp_path):
+    from playwright.sync_api import expect
+
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    full = json.loads((examples / "colors-replay.json").read_text())
+    partial = json.loads((examples / "colors-incomplete.json").read_text())
+    for model, replay in [("A", {**full, "source": "recorded"}), ("A", partial),
+                          ("B", partial), ("A", full)]:
+        actions("evaluate", {"dataset": "jsonl", "cases": (examples / "colors.jsonl").read_text(),
+                             "replay": json.dumps({**replay, "model": model}), "save": True})
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    page = dashboard_page
+    page.reload()
+    page.click("[data-panel=quality]")
+    expect(page.locator(".quality-trend")).to_contain_text("+50 pp")
+    expect(page.locator("#quality-models")).to_contain_text("One run")
+    for width in (320, 360, 1280):
+        page.set_viewport_size({"width": width, "height": 760})
+        assert page.locator("#quality-models").evaluate("el => el.scrollWidth <= el.clientWidth")
+    with page.expect_download() as download:
+        page.click("#quality-download")
+    report = json.loads(download.value.path().read_bytes())
+    assert report["source"] == "mock"
+    assert report["totals"] == {"runs": 3, "total": 6, "correct": 4, "incomplete": 2, "passed": 1}
+    assert [item["correct"] for item in report["models"][0]["history"]] == [1, 2]
+    page.locator("#quality-models").get_by_role("button", name="B", exact=True).click()
+    expect(page.locator("h1")).to_have_text("B")
+    expect(page.locator("#cases")).to_be_visible()
+    assert db.read_bytes() == original
 
 
 def test_saved_run_filters(dashboard_page, actions):

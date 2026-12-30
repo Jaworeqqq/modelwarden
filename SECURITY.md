@@ -30,8 +30,15 @@ scoped to the browser profile and origin, not the SQLite database. Another
 application served from the same address and port could read it. Use only
 synthetic data, delete drafts when finished and clear site data on shared
 machines. Deleting evaluation history does not remove browser drafts.
-Downloaded project JSON is also unencrypted and can include original inputs.
-Treat it as private data. The dataset fingerprint checks compatibility, not
+Each project can retain five older versions, including inputs removed from
+the latest version. Delete the local project to remove all retained versions.
+Downloaded project JSON and project ZIP files are unencrypted. Project JSON
+can include original attachments. The optional ZIP contains the evaluated
+dataset, raw mock responses, policy and reports. Its internal checksums do
+not authenticate the archive. It is not a verified evidence bundle. Quality
+exports include run identifiers, models and revisions across compatible runs,
+regardless of sidebar filters. Treat these downloads as private data.
+The dataset fingerprint checks compatibility, not
 authorship. Review imported answers and thresholds before evaluating a project.
 
 ## Reporting a vulnerability

@@ -101,6 +101,7 @@ function runList() {
 function select(run, preferred) {
   selection = run;
   series = runs.filter(item => compatible(item, run) && item.model === run.model);
+  if (!find("#quality").hidden) qualityReport();
   const previous = series[series.indexOf(run) - 1];
   const menu = find("#before");
   menu.replaceChildren(new Option("No comparison", ""));
@@ -249,6 +250,90 @@ function cases() {
   table(find("#results"), before ? ["Case ID", "Comparison", "Selected"] : ["Case ID", "Selected"], rows);
 }
 
+function qualityTotals(items) {
+  const totals = {runs: items.length, correct: 0, total: 0, incomplete: 0, passed: 0};
+  for (const item of items) {
+    totals.correct += item.correct;
+    totals.total += item.total;
+    totals.incomplete += item.incomplete;
+    if (item.passed) totals.passed++;
+  }
+  return totals;
+}
+
+function qualityTrend(items) {
+  const trend = element("div", null, "quality-trend");
+  const first = items[0], last = items.at(-1);
+  if (items.length === 1) return element("span", "One run", "meta");
+  const delta = 100 * (last.correct / last.total - first.correct / first.total);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 100 32");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Accuracy, oldest to newest: ${percent(first)} to ${percent(last)}`);
+  const line = document.createElementNS(svg.namespaceURI, "polyline");
+  line.setAttribute("points", items.map((item, index) =>
+    `${2 + index * 96 / (items.length - 1)},${30 - 28 * item.correct / item.total}`).join(" "));
+  svg.append(line);
+  trend.append(svg, element("span", `${delta > 0 ? "+" : ""}${number.format(delta)} pp`));
+  if (delta < 0) trend.classList.add("failure");
+  return trend;
+}
+
+function qualityReport() {
+  const {dataset, dataset_sha256, source} = selection;
+  const matching = runs.filter(item => compatible(item, selection));
+  const groups = new Map();
+  for (const item of matching) {
+    if (!groups.has(item.model)) groups.set(item.model, []);
+    groups.get(item.model).push(item);
+  }
+  const totals = qualityTotals(matching);
+  const scope = find("#quality-scope");
+  const excluded = runs.length - matching.length;
+  scope.textContent = `${dataset} · ${dataset_sha256.slice(0, 12)} · ${source} · ${counted(groups.size, "model")}`;
+  if (excluded) scope.append(` · ${counted(excluded, "incompatible run")} excluded`);
+  scope.title = dataset_sha256;
+  const metrics = find("#quality-totals");
+  metrics.replaceChildren();
+  for (const [key, value] of [["Runs", totals.runs], ["Accuracy", percent(totals)],
+    ["Incomplete cases", totals.incomplete], ["Saved policy passes", `${totals.passed}/${totals.runs}`]]) {
+    const group = element("div");
+    group.append(element("dt", key), element("dd", value));
+    metrics.append(group);
+  }
+  const models = [];
+  const rows = [];
+  for (const [model, items] of groups) {
+    const summary = qualityTotals(items);
+    const latest = items.at(-1);
+    const link = element("button", model);
+    link.title = `View latest run · ${time(latest)}`;
+    link.onclick = () => {
+      find('#tabs [data-panel="cases"]').click();
+      resetRunFilters();
+      select(latest);
+    };
+    rows.push([link, summary.runs, percent(summary), summary.incomplete, `${summary.passed}/${summary.runs}`,
+      percent(latest), qualityTrend(items)]);
+    const history = items.map(({id, saved_at, revision, correct, total, incomplete, passed}) =>
+      ({id, saved_at, revision, correct, total, incomplete, passed}));
+    models.push({model, ...summary, history});
+  }
+  const columns = ["Model", "Runs", "Accuracy", "Incomplete", "Passed", "Latest", "Trend"];
+  table(find("#quality-models"), columns, rows);
+  for (const cell of document.querySelectorAll("#quality-models td")) {
+    cell.dataset.label = columns[cell.cellIndex];
+  }
+  find("#quality-download").onclick = () => {
+    const report = {schema_version: 1, dataset, dataset_sha256, source, totals, models};
+    const link = element("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type: "application/json"}));
+    link.download = "quality.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+}
+
 function chart() {
   const plot = find("#plot");
   if (!detail || !plot.clientWidth) return;
@@ -321,6 +406,7 @@ async function refresh(preferredId) {
 
 for (const button of document.querySelectorAll("#tabs button")) {
   button.onclick = () => {
+    if (button.dataset.panel === "quality" && selection) qualityReport();
     for (const tab of document.querySelectorAll("#tabs button")) {
       tab.setAttribute("aria-pressed", String(tab === button));
       document.getElementById(tab.dataset.panel).hidden = tab !== button;

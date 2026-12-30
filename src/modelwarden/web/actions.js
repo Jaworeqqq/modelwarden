@@ -145,6 +145,10 @@ function addField(key, action) {
     };
     menu.onchange();
   } else if (key === "save") {
+    if (action === "project") {
+      const archive = field("Include project ZIP with raw mock inputs and reports", "projectZip", "checkbox", false);
+      archive.parentElement.className = "check";
+    }
     const save = field("Save score to history", key, "checkbox", false);
     save.parentElement.className = "check";
     const revision = field("Revision (optional)", "revision", "text", false);
@@ -889,6 +893,7 @@ function runProject() {
   const {inputs} = fields.firstElementChild.project;
   const data = {...inputs, replay: JSON.stringify(fields.children[1].replay(), null, 2),
     profile: find("#policy-preview").textContent};
+  if (form.elements.projectZip.checked) data.project_zip = true;
   if (form.elements.save.checked) {
     data.save = true;
     const revision = form.elements.revision.value.trim();
@@ -926,7 +931,7 @@ function showStep(index) {
   find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
   if (["build-policy", "build-mock", "project"].includes(activeAction) && step === 0) find("#execute").textContent = "Check dataset";
   if (activeAction === "project") {
-    if (step < 3) form.elements.save.checked = false;
+    if (step < 3) form.elements.save.checked = form.elements.projectZip.checked = false;
     if (step === 2) current.oninput();
     if (step === 3) projectReview(current);
   }
@@ -1342,6 +1347,8 @@ function displayResult(action, result, submitted) {
   if (result.junit) download(links, "JUnit XML", "junit.xml", result.junit, "application/xml");
   if (result.html) download(links, "HTML", "report.html", result.html, "text/html");
   if (result.csv) download(links, "CSV", "report.csv", result.csv, "text/csv");
+  if (result.project_zip) download(links, "Project ZIP", "project.zip",
+    Uint8Array.from(atob(result.project_zip), char => char.charCodeAt(0)), "application/zip");
   if (result.archive) download(links, "Evidence ZIP", "evidence.zip",
     Uint8Array.from(atob(result.archive), char => char.charCodeAt(0)), "application/zip");
   const raw = element("details");
@@ -1632,6 +1639,7 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
 }
 
 const draftPrefix = "modelwarden.draft.v1.";
+const previousVersions = 5;
 const draftName = find("#draft-name"), draftStatus = find("#draft-status");
 
 find("#save-draft").onclick = () => {
@@ -1647,9 +1655,19 @@ find("#save-draft").onclick = () => {
   const draft = {name, action: activeAction, saved: Date.now(), state: snapshot()};
   try {
     const key = draftPrefix + activeAction + "." + name;
-    if (localStorage.getItem(key) !== null && !confirm(`Replace draft “${name}”?`)) return;
+    const current = localStorage.getItem(key);
+    if (activeAction === "project") {
+      draft.version = 1;
+      if (current !== null) {
+        const previous = JSON.parse(current);
+        if (!confirm(`Save a new version of “${name}”? The last ${previousVersions} earlier versions will be kept.`)) return;
+        const {version = 1, state, saved, history = []} = previous;
+        draft.version = version + 1;
+        draft.history = [{version, state, saved}, ...history].slice(0, previousVersions);
+      }
+    } else if (current !== null && !confirm(`Replace draft “${name}”?`)) return;
     localStorage.setItem(key, JSON.stringify(draft));
-    draftStatus.textContent = `Saved “${name}” locally.`;
+    draftStatus.textContent = `Saved “${name}” locally${draft.version ? ` · v${draft.version}` : ""}.`;
   } catch {
     draftStatus.textContent = "Draft not saved. Check browser storage permissions or available space.";
   }
@@ -1723,7 +1741,84 @@ function resumeDraft({name, action, state}) {
   draftName.value = name;
 }
 
+function projectDifferences(left, right) {
+  const rows = [];
+  const change = (label, before, after) => {
+    if (before !== after) rows.push([label, before ?? "Not set", after ?? "Not set"]);
+  };
+  change("Dataset", left.dataset.dataset, right.dataset.dataset);
+  change("Dataset SHA-256", left.digest, right.digest);
+  change("Model", left.mock.model, right.mock.model);
+  const limits = new Set([...Object.keys(left.policy.settings), ...Object.keys(right.policy.settings)]);
+  for (const key of limits) change(human(key), left.policy.settings[key] || undefined, right.policy.settings[key] || undefined);
+  for (const [label, first, second] of [["Original replay", left.mock.before, right.mock.before],
+    ["Original policy", left.policy.profile, right.policy.profile]]) {
+    if (first !== second) rows.push([label, first ? "Included" : "None", second ? (first ? "Changed" : "Included") : "None"]);
+  }
+  const cases = state => new Map(state.dataset.cases.map(item => [item.id, item]));
+  const earlier = cases(left), later = cases(right);
+  for (const id of new Set([...earlier.keys(), ...later.keys()])) {
+    const first = earlier.get(id), second = later.get(id);
+    if (!first || !second) change(`${id} · case`, first ? "Present" : "Absent", second ? "Present" : "Absent");
+    else {
+      change(`${id} · expected`, first.expected, second.expected);
+      if (first.record !== second.record) rows.push([`${id} · record`, "Original", "Changed"]);
+    }
+    change(`${id} · response`, mockChoices[left.mock.answers[id] ?? "missing"], mockChoices[right.mock.answers[id] ?? "missing"]);
+  }
+  return rows;
+}
+
+function showVersions(draft, projects) {
+  const panel = find("#version-panel");
+  const versions = projects.flatMap(project => [project, ...(project.history || [])].map(entry => ({
+    name: project.name, action: "project", version: entry.version ?? 1, saved: entry.saved, state: entry.state
+  })));
+  const current = versions.findIndex(entry => entry.name === draft.name);
+  const selectors = element("div", null, "version-selectors");
+  function picker(title, position) {
+    const label = element("label", title);
+    const select = element("select");
+    versions.forEach((entry, index) => select.add(new Option(`${entry.name} · v${entry.version} · ${new Date(entry.saved).toLocaleString()}`, index)));
+    select.selectedIndex = position;
+    select.onchange = render;
+    label.append(select);
+    selectors.append(label);
+    return select;
+  }
+  const earlier = picker("Version A", draft.history?.length ? current + 1 : current);
+  const later = picker("Version B", current);
+  const summary = element("p"), grid = element("div", null, "scroll");
+  summary.setAttribute("role", "status");
+  const restore = element("button", "Restore A in editor"), close = element("button", "Close versions");
+  const tools = element("div", null, "line");
+  tools.append(restore, close);
+  function render() {
+    const left = versions[earlier.selectedIndex], right = versions[later.selectedIndex];
+    grid.replaceChildren();
+    try {
+      validateProject(left.state);
+      validateProject(right.state);
+      const rows = projectDifferences(left.state, right.state);
+      summary.textContent = rows.length ? counted(rows.length, "configuration change") : "No configuration changes";
+      if (rows.length) table(grid, ["Setting or case", "A", "B"], rows);
+      restore.disabled = false;
+    } catch {
+      summary.textContent = "Cannot compare these project versions.";
+      restore.disabled = true;
+    }
+  }
+  restore.onclick = () => resumeDraft(versions[earlier.selectedIndex]);
+  close.onclick = () => { panel.hidden = true; panel.replaceChildren(); };
+  panel.replaceChildren(element("h3", "Project versions"), selectors, summary, grid, tools);
+  panel.hidden = false;
+  render();
+  earlier.focus();
+}
+
 function listDrafts() {
+  find("#version-panel").replaceChildren();
+  find("#version-panel").hidden = true;
   const list = find("#draft-list");
   list.replaceChildren();
   const entries = [];
@@ -1740,6 +1835,7 @@ function listDrafts() {
   }
   if (!entries.length) list.append(element("p", "No drafts saved at this address.", "meta"));
   entries.sort((left, right) => right.draft?.saved - left.draft?.saved);
+  const projects = entries.map(entry => entry.draft).filter(item => item?.action === "project");
   for (const {key, draft} of entries) {
     const row = element("div", null, "line");
     const info = element("div");
@@ -1755,13 +1851,20 @@ function listDrafts() {
       }
     };
     remove.onclick = () => {
-      if (!confirm(`Delete local draft “${label}”?`)) return;
+      const scope = draft?.action === "project" ? " and all its versions" : "";
+      if (!confirm(`Delete local draft “${label}”${scope}?`)) return;
       try {
         localStorage.removeItem(key);
         listDrafts();
       } catch { info.textContent = "Cannot delete this draft."; }
     };
-    row.append(info, resume, remove);
+    row.append(info, resume);
+    if (draft?.action === "project") {
+      const versions = element("button", `Versions · v${draft.version ?? 1}`);
+      versions.onclick = () => showVersions(draft, projects);
+      row.append(versions);
+    }
+    row.append(remove);
     list.append(row);
   }
 }

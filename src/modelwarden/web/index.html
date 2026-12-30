@@ -60,6 +60,7 @@
         <button aria-pressed="true" data-panel="cases">Cases</button>
         <button aria-pressed="false" data-panel="policy">Policy</button>
         <button aria-pressed="false" data-panel="evidence">Evidence</button>
+        <button aria-pressed="false" data-panel="quality">Quality</button>
       </nav>
       <section id="cases">
         <div class="tools">
@@ -77,6 +78,12 @@
         </div>
       </section>
       <section id="evidence" hidden></section>
+      <section id="quality" hidden>
+        <div class="line"><h2>Quality by model</h2><button id="quality-download">Download JSON</button></div>
+        <p id="quality-scope" class="meta"></p>
+        <dl id="quality-totals"></dl>
+        <div id="quality-models" class="scroll"></div>
+      </section>
     </article>
   </main>
   <dialog id="workspace" aria-labelledby="action-title">
@@ -96,6 +103,7 @@
         <div id="project-error" class="failure" role="status"></div>
         <h3>Local drafts</h3>
         <div id="draft-list"></div>
+        <section id="version-panel" hidden aria-label="Project versions"></section>
         <h3>Test templates</h3>
         <div id="templates"></div>
       </details>

@@ -392,6 +392,15 @@ coverage counts. With a comparison and a saved candidate profile, the separate
 review badge includes the transition and completeness checks. Evidence lists
 reasons and changed or unknown settings. Refresh never changes the database.
 
+**Quality** groups all saved runs matching the selected dataset name, SHA-256
+and source by model, even in read-only mode. The sidebar filters do not limit
+this report. Accuracy is total correct cases divided by total cases across
+runs. **Passed** counts the original verdicts, which may use different policies.
+Trends show accuracy in save order and the change from first to latest in
+percentage points. A single run has no trend. Select a model to inspect its
+latest matching run, or use **Download JSON** for totals and per-run counts,
+IDs, timestamps, revisions and verdicts without raw responses.
+
 Search saved runs by model, dataset, source, revision, run ID or baseline name.
 Combine the search with **Pinned baselines**, **Failed policy**, **Passed policy**
 or **Incomplete runs**. Incomplete runs can still pass a permissive policy.
@@ -469,6 +478,24 @@ imports. Opening a project never runs an evaluation or restores consent to save.
 The version 1 project contains editable inputs, including original attachments,
 not a report, an evidence bundle or a CLI replay. The file and each encoded
 request must fit the 8 MiB limit. Keep project files private.
+
+**Project versions.** Save again under the same project name and confirm to
+keep the latest version and up to five earlier ones, subject to browser space.
+In **Drafts & templates**, select **Versions** and choose A and B from any
+saved projects. The table compares datasets, cases, mock choices, models and
+policy settings. It flags changed records and original attachments without
+printing their contents. **Restore A in editor** opens that version without
+overwriting anything. Save again to create a version or use another name to
+keep a separate project. **Delete** removes the project and all its versions.
+
+**Project ZIP.** At review, select **Include project ZIP with raw mock inputs
+and reports** before running. Download **Project ZIP** from the result, even
+when the policy fails. This does not require saving to history. The archive
+contains the evaluated dataset, mock replay and TOML, a reopenable project,
+score and gate JSON, CSV, HTML, JUnit XML and a SHA-256 manifest. It excludes
+earlier edits and browser history. Extract `project.json` and use **Open
+project JSON** to resume. This private, unencrypted archive is not an evidence
+bundle and cannot be checked with the evidence verifier.
 
 **Drafts and templates.** Open **All tasks** > **Drafts & templates** to start
 with two synthetic cases, compare mock variants, inspect invalid and interrupted

@@ -36,7 +36,10 @@ Draft tests reload each editor, verify explicit replacement and deletion,
 check the original policy and dataset fingerprint, and exercise the four
 templates and blocked browser storage without saving a score.
 Project tests check the dataset-to-report workflow, source mismatch recovery,
-threshold previews, portable JSON and explicit consent before history writes.
+threshold previews, portable JSON, version retention, comparison, restoration
+and reopening an exported project without restoring consent. The HTTP suite
+checks ZIP contents and digests without a browser. The quality report test
+checks source separation, aggregate counts, trends and narrow layouts.
 Each uses a temporary database, mock responses and
 a loopback server on a free port. With Microsoft Edge installed, run in a
 development environment from PowerShell:
