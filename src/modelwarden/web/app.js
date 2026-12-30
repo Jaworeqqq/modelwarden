@@ -40,6 +40,11 @@ function table(target, columns, rows) {
   target.scrollTop = 0;
 }
 
+function labeledTable(target, columns, rows) {
+  table(target, columns, rows);
+  for (const cell of target.querySelectorAll("td")) cell.dataset.label = columns[cell.cellIndex];
+}
+
 function observedCounts(score) {
   return {
     min_correct: score.counts.correct ?? 0, max_incomplete: score.counts.incomplete ?? 0,
@@ -137,7 +142,7 @@ async function loadSelection() {
     detail = result;
     notice("");
     find("article").hidden = false;
-    find("#export").hidden = false;
+    find("#export").hidden = find("main").hidden;
     for (const link of document.querySelectorAll("#export a")) {
       link.href = `/export?${params}&format=${link.textContent.toLowerCase()}`;
       link.onclick = () => { find("#export").open = false; };
@@ -320,10 +325,7 @@ function qualityReport() {
     models.push({model, ...summary, history});
   }
   const columns = ["Model", "Runs", "Accuracy", "Incomplete", "Passed", "Latest", "Trend"];
-  table(find("#quality-models"), columns, rows);
-  for (const cell of document.querySelectorAll("#quality-models td")) {
-    cell.dataset.label = columns[cell.cellIndex];
-  }
+  labeledTable(find("#quality-models"), columns, rows);
   find("#quality-download").onclick = () => {
     const report = {schema_version: 1, dataset, dataset_sha256, source, totals, models};
     const link = element("a");
@@ -370,7 +372,7 @@ function chart() {
   plot.replaceChildren(svg);
 }
 
-function downloadReport(title, filename, scope, columns, rows) {
+function downloadReport(title, filename, scope, columns, rows, appendix) {
   const report = document.implementation.createHTMLDocument(title);
   const encoding = report.createElement("meta");
   encoding.charset = "utf-8";
@@ -385,6 +387,7 @@ function downloadReport(title, filename, scope, columns, rows) {
   table(content, columns, rows);
   report.body.append(element("h1", title), element("p", `ModelWarden · Exported ${new Date().toISOString()}`),
     element("p", scope), content);
+  if (appendix) report.body.append(appendix.cloneNode(true));
   const link = element("a");
   link.download = filename;
   link.href = URL.createObjectURL(new Blob(["<!doctype html>", report.documentElement.outerHTML], {type: "text/html;charset=utf-8"}));
@@ -420,9 +423,9 @@ function savedOverview() {
     row.append(identity, status, comparison);
     row.onclick = () => {
       resetRunFilters();
+      showHistory(true);
       find('#tabs [data-panel="cases"]').click();
       select(run, baseline ?? "");
-      find("#overview").open = false;
       find("#before").focus();
     };
     rows.append(row);
@@ -437,6 +440,24 @@ function savedOverview() {
     ["Model / source / revision", "Dataset / SHA-256", "Saved / run ID", "Policy / cases", "Baseline / ID", "Case changes"], report);
 }
 
+function showHistory(requested) {
+  const readOnly = find("#actions").hidden;
+  const history = !!runs.length && (readOnly || requested);
+  find("#views").hidden = readOnly;
+  find("#runs-view").disabled = !runs.length;
+  find("#run-total").textContent = runs.length;
+  find("#runs-view").setAttribute("aria-pressed", String(history));
+  find("#home-view").setAttribute("aria-pressed", String(!history));
+  find("#start").hidden = readOnly || history;
+  find("#new-evaluation").hidden = readOnly || !history;
+  find("main").hidden = !history;
+  find("#export").hidden = !history || !detail || find("article").hidden;
+  document.body.classList.toggle("history-view", !readOnly && history);
+}
+
+find("#home-view").onclick = () => showHistory(false);
+find("#runs-view").onclick = () => showHistory(true);
+
 async function refresh(preferredId) {
   const ticket = ++requestId;
   try {
@@ -446,18 +467,21 @@ async function refresh(preferredId) {
     pins = data.baselines;
     savedOverview();
     find("#actions").hidden = !data.datasets;
-    find("#new-evaluation").hidden = !data.datasets || !runs.length;
-    find("#start").hidden = !data.datasets || !!runs.length;
+    showHistory(!!preferredId || !find("main").hidden);
     if (data.datasets) {
       projectOverview();
-      find(".mode").textContent = "Local · Actions enabled";
+      find(".mode").textContent = "Local · Offline";
       find("#actions").onclick = () => openActions(data);
       find("#new-evaluation").onclick = () => openActions(data, "evaluate");
+      find("#library-view").onclick = () => {
+        openActions(data);
+        find("#library").open = true;
+        find("#library summary").focus();
+      };
       for (const button of document.querySelectorAll("[data-start]")) {
         button.onclick = () => openActions(data, button.dataset.start);
       }
     }
-    find("main").hidden = !runs.length;
     if (!runs.length) {
       selection = detail = null;
       series = [];

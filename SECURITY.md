@@ -42,6 +42,11 @@ includes baseline names. Plan HTML includes project names, versions, thresholds
 and fingerprints. Neither HTML summary contains raw responses or records, but
 both can identify private work. Review them before sharing. Plan execution
 uses the selected local mock snapshots and does not save scores to SQLite.
+Named plans and explicitly saved results use unencrypted browser storage at
+the same origin as drafts. They retain project references and up to ten result
+summaries per plan, including model names, limits, counts and fingerprints,
+not raw responses. Removing a project does not erase saved plan results.
+Delete the plan separately. Local history is editable, not audit proof.
 Treat these downloads as private data.
 The dataset fingerprint checks compatibility, not
 authorship. Review imported answers and thresholds before evaluating a project.

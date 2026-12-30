@@ -19,6 +19,11 @@ carry forward a passing result from a different revision.
 - [ ] Exercise the [offline walkthrough](../README.md#offline-policy-evaluation).
   Export 100 unique cases, inspect the standalone HTML and confirm the mock
   replay scores 2/100. Its default evaluation must exit `1`, not `0` or `2`.
+- [ ] Run the [dashboard browser tests](../CONTRIBUTING.md#dashboard-browser-test)
+  with a local browser and confirm none were skipped. Reopen a saved mock plan,
+  compare two executions and inspect the standalone HTML for expected checks
+  and absence of raw records and responses. Confirm a missing project version
+  prevents a rerun but does not remove explicitly saved results.
 - [ ] Run the [policy review examples](../README.md#policy-review) outside the
   checkout with both installed distributions. Check the two distinct non-pass
   statuses, unchanged legacy comparison and schema tests. Check the

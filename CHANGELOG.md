@@ -5,6 +5,13 @@ cadence.
 
 ## Unreleased
 
+- Separate Start, Saved runs and the draft library in the offline dashboard.
+  Preview example answers, start a two-case project without files and revisit
+  completed steps. Optional imports, group limits and plan storage open on demand.
+
+- **Saved test plans** reopen exact local mock versions and optionally retain
+  ten result summaries per plan. Compare executions and export policy coverage
+  and recommended actions as HTML. No new database schema or dependencies.
 - **Quality overview** shows the latest saved result per series, highlights
   regressions against an earlier pinned baseline and exports standalone HTML.
   Actions mode also shows local projects and current-page scores separately.

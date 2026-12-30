@@ -19,7 +19,7 @@ evaluation SDK with no runtime dependencies in the core install.
 | Score [large ordered datasets](#streaming-evaluation) | `modelwarden stream replay.jsonl --dataset cases.jsonl` | Aggregate results without loading all cases or retaining responses |
 | Enforce an [offline CI gate](#python-sdk-and-ci-reports) | `modelwarden evaluate replay.json -f junit -o junit.xml` | One test per threshold, with the observed count and limit |
 | Review stored evaluations | `modelwarden dashboard --db modelwarden-history.db` | Score trends, case regressions and the selected run's policy and evidence |
-| Run offline checks in a browser | `modelwarden dashboard --actions --db modelwarden-history.db --port 0` | [Build a test project, evaluate replays, review policies and packs, manage baselines and verify evidence](#local-dashboard) |
+| Run offline checks in a browser | `modelwarden dashboard --actions --db modelwarden-history.db --port 0` | [Build projects, rerun saved mock plans, compare results, export audit HTML, review packs and verify evidence](#local-dashboard) |
 | Check a shared [evidence bundle](#evidence-bundles) | `modelwarden verify evidence.zip` | Manifest checksums and the archive digest |
 | Compare saved policy decisions | `modelwarden compare before.json after.json` | Newly incorrect cases, even if the overall score stayed the same |
 | Check a downloaded model | `modelwarden scan ./models` | Imports, embedded code and malformed data, including archive members |
@@ -431,13 +431,18 @@ in write mode. This can create a new history database:
 modelwarden dashboard --actions --db modelwarden-history.db --port 0
 ```
 
-Open the printed URL. With an empty history, choose **Evaluate responses**,
-**Try an example** or **Compare two runs**. With saved runs, **New evaluation**
-opens the first step directly. **All tasks** always opens the full searchable list.
-For a first evaluation, choose **Try an example**. It uses mock data and never
-calls a model.
+Open the printed URL. **Start** offers the same four choices with or without
+saved runs. **Try an example** previews an intentionally incomplete mock replay.
+**New test project** starts with two cases and needs no files. **Evaluate
+responses** accepts one replay, and **Compare two runs** takes two. None calls a model.
 
-1. **Input data:** keep the example selected and choose **Continue**. For your
+Use **Saved runs** for history, filters, comparisons and exports. **New evaluation**
+there opens the input step directly. **Drafts & templates** opens the project
+library. **All tasks** opens the searchable catalog. In a wizard, select a
+completed step to go back. For a first evaluation, choose **Try an example**:
+
+1. **Input data:** compare the expected and mock answers, then choose
+  **Continue to pass criteria**. For your
   own data, choose **Evaluate responses** instead and select a dataset and replay.
   The wizard checks the replay's dataset name and schema version before you
   continue. A replay without a dataset name defaults to `label-policy-v1`
@@ -450,7 +455,7 @@ calls a model.
   example, 1 of 2 is 50%. **A minimum of zero passes even with no correct
   answers.** The preview counts submitted responses, not correct answers.
   With four responses, a minimum of five is out of reach. You can still run
-  the evaluation to inspect missing cases. Select **Continue**.
+  the evaluation to inspect missing cases. Select **Continue to review**.
 3. **Review:** check the inputs and criteria. **Back** keeps selected files.
   Choose **Run evaluation** for a transient result. To keep a score, select
   **Save score to history** and then **Run and save**.
@@ -462,19 +467,20 @@ result, **Review and save** returns to the final step. Only **Run and save**
 reruns the evaluation and saves a score. JSON, gate JSON, JUnit XML, HTML and
 CSV downloads are available even without saving the run.
 
-**Create a test project.** Open **All tasks** > **Evaluation** > **Create a
-test project** to prepare a mock replay and a policy together. No model or
-hand-written files are required. To start from the two-case template instead,
-choose **Drafts & templates** > **Public and restricted cases**, then
-**Validate dataset** > **Start test project**. This takes you to step 2.
+**Create a test project.** Choose **Start** > **New test project** to prepare
+a mock replay and a policy together. To edit the cases first, choose **Drafts
+& templates** > **Public and restricted cases**, then **Validate dataset** >
+**Start test project**. This takes you to step 2.
 
-1. **Project inputs:** select a built-in dataset or upload JSON or JSONL.
-  Optionally attach a replay and a TOML profile for that dataset. Both must
+1. **Project inputs:** keep the two-case starter, select another dataset or
+  upload JSON or JSONL. Expand **Import existing mock responses or policy**
+  to attach a replay or TOML profile for that dataset. Both must
   declare `mock` as the source. Select **Check dataset** to validate the inputs.
 2. **Mock responses:** for the two-case example, select `red` for `public-a`,
   then **Fill missing with expected**. The restricted case gets `withheld`.
-3. **Policy settings:** keep the strict defaults. **Back** lets you revise
-  answers and limits before running the evaluation.
+3. **Policy settings:** keep the strict defaults. **Limits by access group**
+  and **TOML preview** are optional. **Back** lets you revise answers and
+  limits before running the evaluation.
 4. **Review:** inspect the response count, thresholds and **View TOML**.
   **Run evaluation** produces a report without saving a score. Expect **FAIL**
   with 1/2 correct in this example. **Edit inputs** lets you try again: change
@@ -508,17 +514,35 @@ changing a version does not transfer its old verdict to the new version.
 1. Select **Build test plan**. Choose a current or earlier project version and
   **Add stage**. Repeat for other versions. Use the stage numbers to reorder
   them or **Remove** to drop one. Each version can appear once.
-2. Optionally enable **Stop after the first failed policy**. Choose **Review
+2. Optionally enable **Stop after the first failed policy**. To reuse this
+  selection, expand **Save for reuse**, enter a name and choose **Save plan locally**.
+  Choose **Review
   plan** to check the order, models, case counts and thresholds. No scoring
   occurs until you select **Run offline**.
 3. Each stage revalidates its dataset fingerprint and mock inputs, then scores
   them against that version's policy. An input or processing error stops the
   plan. **Stop after stage** finishes the current stage. Unrun stages are
   marked **Skipped**, never passed. No stage writes to history or calls a model.
-4. Select **Download plan HTML** before closing the dialog. The standalone
-  report includes project names and versions, models, thresholds, counts,
-  failed limits, stage verdicts and dataset and replay fingerprints. It is
-  a summary of synthetic results, not a verified evidence bundle.
+4. **Policy coverage** shows each observed count and its minimum or maximum.
+  **Not set** means no threshold was applied, including unavailable category
+  checks. **Not evaluated** means a skipped or errored stage. Neither counts
+  as a pass. **Download plan HTML** includes recommendations, stage verdicts,
+  thresholds, counts and fingerprints. It summarizes synthetic results, not
+  real-world control effectiveness or compliance, and is not an evidence bundle.
+5. For a saved plan, choose **Save result locally** to keep that execution.
+  Nothing is recorded automatically. Open **Build test plan** again, select
+  the saved name and choose **Open plan** to rerun or **History** to inspect
+  results. **Reference** and **Selected result** control the comparison and
+  HTML export. The latest ten explicitly saved results per name are retained.
+
+Plans reference exact local project versions. They do not copy the records or
+replays. Removing a required version prevents reopening that plan, but its
+saved results remain available. Replacing a plan keeps its history; **Delete**
+removes the plan and its results without deleting projects. Comparisons match
+versions regardless of order. Different versions of one project are paired
+only if it occurs once on each side. Changes of model, dataset or policy are
+flagged instead of reporting a score delta. These browser data are unencrypted
+and scoped to the same address and port as drafts, not the SQLite database.
 
 **Project ZIP.** At review, select **Include project ZIP with raw mock inputs
 and reports** before running. Download **Project ZIP** from the result, even

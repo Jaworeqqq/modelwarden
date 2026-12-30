@@ -147,8 +147,9 @@ def test_first_evaluation(dashboard_page, tmp_path):
 
     page = dashboard_page
     page.get_by_role("button", name="Try an example").click()
-    page.get_by_role("button", name="Continue").click()
-    page.get_by_role("button", name="Continue").click()
+    expect(page.locator(".sample-preview")).to_contain_text("96 missing responses")
+    page.get_by_role("button", name="Continue to pass criteria").click()
+    page.get_by_role("button", name="Continue to review").click()
     page.get_by_role("button", name="Run evaluation").click()
     expect(page.locator("#action-output")).to_contain_text("Not saved")
     expect(page.locator(".policy-checks td")).to_have_text([
@@ -486,6 +487,8 @@ def test_offline_test_plan(dashboard_page, tmp_path):
     assert page.locator(".plan-body").evaluate("el => el.scrollWidth <= el.clientWidth")
     page.click("#plan-next")
     expect(page.locator("#plan-status")).to_have_text("0 passed · 1 failed · 0 errors · 1 skipped")
+    expect(page.locator("#plan-audit")).to_contain_text("3 evaluated checks")
+    expect(page.locator("#plan-audit tbody tr").last).to_contain_text("Not evaluated")
     assert [req.url.split("/")[-1] for req in posts] == ["dataset", "evaluate"]
     page.click("#plan-back")
     page.locator("#plan-stages select").first.select_option(index=1)
@@ -499,11 +502,87 @@ def test_offline_test_plan(dashboard_page, tmp_path):
     report = download.value.path().read_text(encoding="utf-8")
     assert report.index("Demo · v1") < report.index("Demo · v2")
     assert "Failed: min correct" in report and "Synthetic mock" in report
+    assert "Policy coverage" in report and "Recommended actions" in report
+    assert "Not set" in report and "Review incorrect labels" in report
     assert "Item A is blue" not in report and "finish_reason" not in report
     page.click("#plan-close")
     expect(page.locator("#project-rows")).to_contain_text("FAIL")
     assert page.evaluate("JSON.stringify(localStorage)") == saved
     assert db.read_bytes() == original
+
+
+def test_saved_plan_history(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.on("dialog", lambda dialog: dialog.accept())
+    db = tmp_path / "actions.db"
+    original = db.read_bytes()
+    page.click("#actions")
+    page.click("#library summary")
+    page.get_by_text("Public and restricted cases", exact=True).click()
+    page.click("#execute")
+    page.get_by_text("Start test project", exact=True).click()
+    page.get_by_text("Fill missing with expected", exact=True).click()
+    page.click("#draft-tools summary")
+    page.fill("#draft-name", "Sample")
+    page.click("#save-draft")
+    page.select_option("[name=mockAnswer]", "red")
+    page.click("#save-draft")
+    page.keyboard.press("Escape")
+    key = "modelwarden.plan.v1.Daily"
+    posts = []
+    page.on("request", lambda req: posts.append(req) if req.method == "POST" else None)
+    for index, version in enumerate(("1", "0")):
+        page.click("#build-plan")
+        expect(page.locator("#plan-options")).to_be_hidden()
+        page.select_option("#plan-version", version)
+        page.click("#plan-add")
+        page.check("#plan-stop")
+        page.click("#keep-plan summary")
+        page.fill("#plan-name", "Daily")
+        page.click("#plan-save")
+        page.reload()
+        page.click("#build-plan")
+        page.click("#plan-load")
+        expect(page.locator("#plan-stop")).to_be_checked()
+        expect(page.locator("#plan-stages")).to_contain_text(f"Sample · v{index + 1}")
+        page.click("#plan-next")
+        assert len(posts) == 2 * index
+        page.click("#plan-next")
+        expect(page.locator("#plan-record")).to_be_visible()
+        stored = page.evaluate("key => localStorage.getItem(key)", key)
+        assert len(json.loads(stored)["executions"]) == index
+        page.click("#plan-record")
+        expect(page.locator("#plan-record")).to_be_disabled()
+        page.reload()
+    stored = page.evaluate("key => localStorage.getItem(key)", key)
+    assert len(json.loads(stored)["executions"]) == 2
+    assert all(marker not in stored for marker in ("Item A is blue", "finish_reason", "responses"))
+    page.evaluate("localStorage.removeItem('modelwarden.draft.v1.project.Sample')")
+    page.reload()
+    page.click("#build-plan")
+    page.click("#plan-load")
+    expect(page.locator("#plan-status")).to_contain_text("missing")
+    expect(page.locator("#plan-next")).to_be_disabled()
+    page.click("#plan-history")
+    expect(page.locator("#plan-comparison")).to_contain_text("Correct answers: -1")
+    expect(page.locator("#plan-comparison")).to_contain_text("new failure")
+    for width in (320, 1280):
+        page.set_viewport_size({"width": width, "height": 820})
+        for selector in ("#plan-comparison .scroll", "#plan-audit .scroll"):
+            assert page.locator(selector).evaluate("el => el.scrollWidth <= el.clientWidth")
+    with page.expect_download() as download:
+        page.click("#plan-download")
+    report = download.value.path().read_text(encoding="utf-8")
+    assert "Compared with" in report and "new failure" in report and "Daily" in report
+    page.select_option("#plan-result", "1")
+    page.select_option("#plan-reference", "0")
+    expect(page.locator("#plan-comparison")).to_contain_text("recovered")
+    page.click("#plan-back")
+    page.click("#plan-delete")
+    assert page.evaluate("key => localStorage.getItem(key)", key) is None
+    assert len(posts) == 4 and db.read_bytes() == original
 
 
 def test_plan_invalid_fingerprint(dashboard_page, tmp_path):
@@ -532,6 +611,7 @@ def test_plan_invalid_fingerprint(dashboard_page, tmp_path):
     page.click("#plan-next")
     page.click("#plan-next")
     expect(page.locator("#plan-stages")).to_contain_text("Dataset fingerprint changed")
+    expect(page.locator("#plan-audit")).to_contain_text("0 evaluated checks")
     expect(page.locator("#plan-status")).to_contain_text("1 error")
     assert len(posts) == 1 and posts[0].url.endswith("/dataset")
     assert db.read_bytes() == original
@@ -588,6 +668,7 @@ def test_project_zip_round_trip(dashboard_page, tmp_path):
     page.select_option("[name=mockAnswer]", "red")
     page.get_by_text("Fill missing with expected", exact=True).click()
     page.click("#execute")
+    page.click(".group-limits summary")
     page.fill("[name=min_restricted_correct]", "1")
     page.click("#execute")
     page.check("[name=projectZip]")
@@ -633,6 +714,7 @@ def test_project_from_dataset_to_report(dashboard_page, tmp_path):
     page.fill("[name=min_correct]", "3")
     expect(page.locator("#execute")).to_be_disabled()
     page.fill("[name=min_correct]", "1")
+    page.click(".group-limits summary")
     page.fill("[name=min_restricted_correct]", "1")
     profile = page.locator("#policy-preview").text_content()
     page.click("#back")
@@ -727,12 +809,45 @@ def test_project_resume_and_portable_json(dashboard_page):
     assert "revision" not in data and "save" not in data
 
 
+def test_starter_project_steps(dashboard_page, tmp_path):
+    from playwright.sync_api import expect
+
+    page = dashboard_page
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.click("#library-view")
+    expect(page.locator("#templates")).to_be_visible()
+    expect(page.locator("#action-list")).to_be_hidden()
+    expect(page.locator("#task-search")).to_be_hidden()
+    page.keyboard.press("Escape")
+    page.click("[data-start=project]")
+    expect(page.locator(".starter-preview")).to_contain_text("Expected: withheld")
+    expect(page.locator("[name=before]")).to_be_hidden()
+    page.click(".project-imports summary")
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    page.set_input_files("[name=before]", examples / "colors-replay.json")
+    page.click("#execute")
+    expect(page.locator("[name=mockModel]")).to_have_value("example-only")
+    page.click("#execute")
+    page.click("#execute")
+    expect(page.locator("#steps [aria-current=step]")).to_have_text("Review")
+    page.locator("#steps button").nth(1).click()
+    expect(page.locator("[name=mockAnswer]")).to_have_value("blue")
+    page.click("#execute")
+    page.click("#execute")
+    page.click("#execute")
+    expect(page.locator("#action-output")).to_contain_text("2/2 correct")
+    with history.database(tmp_path / "actions.db") as db:
+        assert history.timeline(db, None, trends=False) == []
+
+
 def test_project_input_recovery(dashboard_page):
     from playwright.sync_api import expect
 
     page = dashboard_page
     page.click("#actions")
     page.click("button[value=project]")
+    page.select_option("[name=dataset]", "label-policy-v1")
+    page.click(".project-imports summary")
     replay = page.locator("[name=before]")
     replay.set_input_files({"name": "recorded.json", "mimeType": "application/json",
                             "buffer": b'{"source":"recorded","model":"test","responses":{}}'})
@@ -1658,6 +1773,7 @@ def test_quality_report(dashboard_page, actions, tmp_path):
     original = db.read_bytes()
     page = dashboard_page
     page.reload()
+    page.click("#runs-view")
     page.click("[data-panel=quality]")
     expect(page.locator(".quality-trend")).to_contain_text("+50 pp")
     expect(page.locator("#quality-models")).to_contain_text("One run")
@@ -1688,6 +1804,9 @@ def test_saved_run_filters(dashboard_page, actions):
         ids.append(result["run_id"])
     actions("pin", {"id": ids[0], "name": "stable"})
     page.reload()
+    expect(page.locator("#start")).to_be_visible()
+    expect(page.locator("main")).to_be_hidden()
+    page.click("#runs-view")
     expect(page.locator("article")).to_be_visible()
     comparison = page.locator("#before")
     expect(comparison.locator("optgroup").first).to_have_attribute("label", "Pinned baselines")
@@ -1710,6 +1829,11 @@ def test_saved_run_filters(dashboard_page, actions):
     expect(buttons).to_have_count(1)
     expect(buttons).to_contain_text("Failed")
     assert original and export.get_attribute("href") == original
+    expect(comparison).to_have_value(ids[1])
+    page.click("#home-view")
+    expect(page.locator("#export")).to_be_hidden()
+    page.click("#runs-view")
+    expect(search).to_have_value("BUILD-2")
     expect(comparison).to_have_value(ids[1])
 
 

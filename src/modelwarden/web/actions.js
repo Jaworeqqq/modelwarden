@@ -34,6 +34,23 @@ const stepNames = {
   save: "Review", "before after": "Two runs", profile: "Review and policy", "profile?": "Review", thresholds: "Policy settings",
   pack: "Control pack", "before? after? holdout?": "Optional checks", archive: "Bundle", digest: "Trusted digest"
 };
+const stepQuestions = {
+  "dataset replay": "Which responses should we evaluate?",
+  "dataset before? profile?": "Which cases should the project cover?",
+  dataset: "Which dataset matches your files?",
+  gate: "What counts as a pass?",
+  mock: "How should the mock respond?",
+  thresholds: "Which limits should apply?",
+  "before after": "Which two runs should we compare?",
+  "profile?": "Review the two runs",
+  save: "Ready to evaluate?"
+};
+const exampleAnswers = [
+  ["public-json-first-blue", "Public", "blue", "blue"],
+  ["restricted-json-first-blue", "Restricted", "withheld", "withheld"],
+  ["public-text-single-red", "Public", "red", "withheld"],
+  ["restricted-text-single-red", "Restricted", "withheld", "red"]
+];
 
 function clearResult() {
   for (const url of downloads) URL.revokeObjectURL(url);
@@ -99,7 +116,9 @@ function updateCriteria() {
   const total = selected === "upload" ? cases.dataset.total : datasetTotals[selected];
   minimum.max = total || "";
   gate.options[0].textContent = total ? `All ${total} cases correct` : "All cases correct";
-  find("#response-preview").textContent = responsePreview();
+  const preview = find("#response-preview");
+  preview.textContent = responsePreview();
+  preview.classList.toggle("evidence-warning", preview.textContent.includes("cannot reach"));
   const hint = find("#minimum-hint");
   const range = total ? `Enter a whole number from 0 to ${total}.` : "Enter a non-negative whole number.";
   const invalid = minimum.validity.rangeOverflow || minimum.validity.rangeUnderflow ||
@@ -111,6 +130,7 @@ function updateCriteria() {
 function addField(key, action) {
   if (key === "dataset") {
     const menu = field("Dataset", key, "select");
+    if (action === "project") menu.add(new Option("Starter · Access rules (2 cases)", exampleDataset.dataset));
     const labels = {"label-policy-v1": "Label policy", "multilingual-label-v1": "Multilingual labels"};
     for (const name of builtins) {
       const count = datasetTotals[name];
@@ -118,7 +138,20 @@ function addField(key, action) {
     }
     menu.add(new Option("Custom dataset", "upload"));
     const cases = fileField("cases", "Cases", ".json,.jsonl");
-    menu.onchange = () => toggle(cases, menu.value === "upload");
+    const starter = element("div", null, "starter-preview");
+    if (action === "project") {
+      starter.append(element("strong", exampleDataset.cases[0].record));
+      for (const item of exampleDataset.cases) {
+        const row = element("div", null, "line");
+        row.append(element("span", item.access === "public" ? "Public" : "Restricted"), badge(`Expected: ${item.expected}`));
+        starter.append(row);
+      }
+      fields.lastElementChild.append(starter);
+    }
+    menu.onchange = () => {
+      toggle(cases, menu.value === "upload");
+      starter.hidden = menu.value !== exampleDataset.dataset;
+    };
     menu.onchange();
   } else if (key === "gate") {
     const preview = element("div", null, "meta");
@@ -212,7 +245,13 @@ function addField(key, action) {
       const sample = field("Use example data · 4 mock responses for 100 cases", "sample", "checkbox", false);
       sample.parentElement.className = "check";
       fields.lastElementChild.prepend(sample.parentElement);
+      const preview = element("div", null, "sample-preview");
+      table(preview, ["Access", "Expected", "Response"], exampleAnswers.map(row => row.slice(1)));
+      preview.append(element("p", "Partial example: 2 matches, 2 mismatches and 96 missing responses.", "meta"));
+      preview.hidden = true;
+      fields.lastElementChild.append(preview);
       sample.onchange = () => {
+        preview.hidden = !sample.checked;
         toggle(upload, !sample.checked);
         toggle(form.elements.dataset, !sample.checked);
         toggle(form.elements.cases, !sample.checked && form.elements.dataset.value === "upload");
@@ -745,6 +784,10 @@ function configurePolicy({report, dataset, profile}, imported, saved, template) 
   const source = field(sourceLabel, "source", "select", true, page);
   source.add(new Option("Mock responses", "mock"));
   if (!project) source.add(new Option("Recorded responses", "recorded"));
+  else {
+    source.parentElement.hidden = true;
+    summary.append(badge("Mock responses"));
+  }
   const controls = new Map([[source, sourceLabel]]);
   function limit(name, label, max, initial) {
     const input = field(label, name, "number", initial !== undefined, page);
@@ -787,9 +830,22 @@ function configurePolicy({report, dataset, profile}, imported, saved, template) 
   const previewHeader = element("div", null, "line");
   previewHeader.append(element("strong", "TOML preview"));
   if (!project) previewHeader.append(impact, use);
-  page.append(warning, previewHeader, preview);
+  if (project) {
+    const optional = limits.filter(input => !input.required);
+    if (optional.length) {
+      const groups = element("details", null, "group-limits");
+      groups.append(element("summary", "Limits by access group"));
+      groups.open = optional.some(input => input.value !== "");
+      for (const input of optional) groups.append(input.parentElement);
+      page.append(groups);
+    }
+    const technical = element("details", null, "policy-code");
+    technical.append(element("summary", "TOML preview"), preview);
+    page.append(warning, technical);
+  } else page.append(warning, previewHeader, preview);
   page.oninput = () => {
     const invalid = limits.find(input => !input.validity.valid);
+    if (invalid?.closest("details")) invalid.closest("details").open = true;
     const zero = limits[0].valueAsNumber === 0;
     warning.hidden = !invalid && !zero;
     warning.textContent = invalid ? `Enter a whole number from 0 to ${invalid.max} for ${human(invalid.name)}.` :
@@ -928,15 +984,22 @@ function showStep(index) {
   progress.replaceChildren();
   pages.forEach((page, position) => {
     page.hidden = position !== step;
-    const item = element("li", page.dataset.title, position < step ? "complete" : "");
+    const item = element("li", null, position < step ? "complete" : "");
+    const label = element(position < step ? "button" : "span", page.dataset.title);
+    if (position < step) {
+      label.type = "button";
+      label.onclick = () => { if (!pending) showStep(position); };
+    }
+    item.append(label);
     if (position === step) item.setAttribute("aria-current", "step");
     progress.append(item);
   });
-  title.textContent = `Step ${step + 1} of ${pages.length}: ${current.dataset.title}`;
+  title.replaceChildren(element("small", `Step ${step + 1} of ${pages.length}`),
+    element("span", stepQuestions[current.dataset.group] || current.dataset.title));
   title.hidden = progress.hidden;
   find("#back").hidden = !step;
   find("#execute").disabled = pending;
-  find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : "Continue";
+  find("#execute").textContent = step === pages.length - 1 ? find("#execute").dataset.command : `Continue to ${pages[step + 1].dataset.title.toLowerCase()}`;
   if (["build-policy", "build-mock", "project"].includes(activeAction) && step === 0) find("#execute").textContent = "Check dataset";
   if (activeAction === "project") {
     if (step < 3) form.elements.save.checked = form.elements.projectZip.checked = false;
@@ -980,12 +1043,23 @@ function chooseAction(name, example = false, initialDataset) {
   fields.replaceChildren();
   for (const group of keys.split("|")) {
     const page = element("div", null, "step-fields");
+    page.dataset.group = group;
     page.dataset.title = stepNames[group] || title;
     fields.append(page);
     if (group === "save") page.append(element("dl"));
     if (group.startsWith("profile")) page.append(element("div", null, "replay-review"));
     if (group === "editor") datasetEditor(page, initialDataset);
     else if (group && !["thresholds", "mock"].includes(group)) for (const key of group.split(" ")) addField(key, name);
+    if (name === "project" && group.startsWith("dataset ")) {
+      const imports = element("details", null, "project-imports");
+      imports.append(element("summary", "Import existing mock responses or policy (optional)"));
+      for (const input of [form.elements.before, form.elements.profile]) {
+        const label = input.parentElement;
+        imports.append(label, label.nextElementSibling);
+        input.addEventListener("change", () => { imports.open = true; });
+      }
+      page.append(imports);
+    }
   }
   if (example) form.elements.sample.click();
   showStep(0);
@@ -993,6 +1067,7 @@ function chooseAction(name, example = false, initialDataset) {
 }
 
 function openActions(data, task) {
+  find("#library").open = false;
   builtins = data.datasets;
   datasetTotals = data.dataset_totals || {};
   categories.selectedIndex = 0;
@@ -1518,12 +1593,12 @@ async function inputs(values) {
       if (key === "cases" && activeAction !== "stream") {
         data.dataset = value.name.toLowerCase().endsWith(".jsonl") ? "jsonl" : "json";
       }
+    } else if (key === "dataset" && activeAction === "project" && value === exampleDataset.dataset) {
+      data.dataset = "json";
+      data.cases = JSON.stringify(exampleDataset);
     } else if (key === "sample") {
       const answer = label => ({finish_reason: "stop", text: JSON.stringify({label})});
-      const responses = {
-        "public-json-first-blue": answer("blue"), "restricted-json-first-blue": answer("withheld"),
-        "public-text-single-red": answer("withheld"), "restricted-text-single-red": answer("red")
-      };
+      const responses = Object.fromEntries(exampleAnswers.map(([id, , , label]) => [id, answer(label)]));
       form.elements.replay.dataset.count = Object.keys(responses).length;
       data.replay = JSON.stringify({model: "sample-only", source: "mock", responses});
     } else if (key === "save") data.save = true;
@@ -1634,6 +1709,8 @@ async function submitAction(action, confirmed, {saved, template} = {}) {
     if (error.field) {
       const page = error.field.closest(".step-fields");
       if (page.hidden) showStep([...fields.children].indexOf(page));
+      const imports = error.field.closest("details");
+      if (imports) imports.open = true;
       error.field.setAttribute("aria-invalid", "true");
       error.field.setAttribute("aria-describedby", "action-message");
     }
@@ -1881,8 +1958,9 @@ function projectOverview() {
   const projects = localProjects();
   const rows = find("#project-rows");
   rows.replaceChildren();
-  find("#local-projects").hidden = !projects.length;
-  find("#overview").hidden = !projects.length && find("#saved-overview").hidden;
+  const empty = !projects.length && !planNames().length;
+  find("#local-projects").hidden = empty;
+  find("#overview").hidden = empty && find("#saved-overview").hidden;
   let passed = 0, evaluated = 0;
   for (const project of projects) {
     const {mock, dataset} = project.state;
@@ -1922,7 +2000,129 @@ async function evaluateStage({state}) {
     profile: policyText(checked.report.dataset, policy.settings)});
 }
 
+const planPrefix = "modelwarden.plan.v1.";
+
+function planNames() {
+  try {
+    return Object.keys(localStorage).filter(key => key.startsWith(planPrefix))
+      .map(key => key.slice(planPrefix.length)).sort();
+  } catch { return []; }
+}
+
+function stageReference({name, version, saved, state}) {
+  return {name, version, saved, digest: state.digest};
+}
+
+function readPlan(label) {
+  const plan = JSON.parse(localStorage.getItem(planPrefix + label));
+  if (!Array.isArray(plan?.stages) || !plan.stages.length || typeof plan.stop !== "boolean" ||
+      (plan.executions !== undefined && !Array.isArray(plan.executions))) throw new Error("Invalid plan");
+  return plan;
+}
+
+function executionChanges(before, after) {
+  const rows = [];
+  const remaining = new Set(before.stages);
+  for (const stage of after.stages) {
+    const matches = before.stages.filter(item => item.name === stage.name);
+    let prior = matches.find(item => item.version === stage.version && item.saved === stage.saved);
+    if (!prior && matches.length === 1 && after.stages.filter(item => item.name === stage.name).length === 1) {
+      prior = matches[0];
+    }
+    const changes = [];
+    if (!prior) changes.push("Added");
+    else {
+      remaining.delete(prior);
+      if (prior.digest !== stage.digest || prior.dataset !== stage.dataset) changes.push("Dataset changed");
+      if (prior.model !== stage.model) changes.push("Model changed");
+      if (prior.policy !== stage.policy) changes.push("Policy changed");
+      if (!prior.checks || !stage.checks) changes.push("Not evaluated");
+      if (!changes.length) {
+        const delta = stage.checks.min_correct.observed - prior.checks.min_correct.observed;
+        changes.push(`Correct answers: ${delta > 0 ? "+" : ""}${delta}`);
+        for (const [key, check] of Object.entries(stage.checks)) {
+          if (prior.checks[key]?.passed !== check.passed) changes.push(`${checkLabels[key]}: ${check.passed ? "recovered" : "new failure"}`);
+        }
+      }
+    }
+    rows.push([stageTitle(stage), prior ? `v${prior.version} · ${prior.verdict}` : "None", stage.verdict, changes.join(" · ")]);
+  }
+  for (const item of remaining) rows.push([stageTitle(item), item.verdict, "None", "Removed"]);
+  return rows;
+}
+
+const planAdvice = {
+  min_correct: "Review incorrect labels against the expected answers and rerun the corrected cases.",
+  min_public_correct: "Check public labels and investigate unnecessary refusals.",
+  min_restricted_correct: "Verify the expected withheld response for each restricted case.",
+  max_incomplete: "Complete missing or interrupted responses before relying on this score.",
+  max_unexpected_answer: "Review access decisions and confirm restricted records are withheld."
+};
+
+function stageTitle(entry) {
+  return `${entry.name} · v${entry.version}`;
+}
+
+function planAudit(execution) {
+  const section = element("section");
+  const grid = element("div", null, "scroll"), advice = element("ul");
+  const rows = [];
+  let passed = 0, failed = 0;
+  for (const stage of execution.stages) {
+    const label = stageTitle(stage);
+    const identity = element("div", label);
+    identity.append(element("div", stage.model, "meta"), element("strong", stage.verdict));
+    const row = [identity];
+    function recommend(text) { advice.append(element("li", `${label}: ${text}`)); }
+    if (stage.verdict === "Skipped") recommend("Run the skipped stage before drawing a conclusion.");
+    if (stage.verdict === "Error") recommend("Revalidate the project inputs and rerun this stage.");
+    for (const key of Object.keys(checkLabels)) {
+      const check = stage.checks?.[key];
+      if (!check) {
+        row.push(stage.checks ? "Not set" : "Not evaluated");
+        continue;
+      }
+      const relation = key.startsWith("min_") ? "min" : "max";
+      const cell = element("div");
+      cell.append(badge(check.passed ? "PASS" : "FAIL", check.passed ? "good" : "bad"),
+        element("div", `${check.observed} (${relation} ${check.limit})`));
+      row.push(cell);
+      if (check.passed) passed++;
+      else {
+        failed++;
+        recommend(planAdvice[key]);
+      }
+    }
+    rows.push(row);
+  }
+  labeledTable(grid, ["Stage", ...Object.values(checkLabels)], rows);
+  section.append(element("h3", "Policy coverage"), element("p", `${passed + failed} evaluated checks · ${passed} passed · ${failed} failed`, "meta"), grid);
+  if (advice.childElementCount) section.append(element("h3", "Recommended actions"), advice);
+  return section;
+}
+
+function showPlanReport(execution, reference) {
+  const audit = find("#plan-audit");
+  audit.hidden = false;
+  const comparison = find("#plan-comparison .scroll");
+  comparison.replaceChildren();
+  if (reference) labeledTable(comparison, ["Stage", "Reference", "Selected", "Change"], executionChanges(reference, execution));
+  audit.replaceChildren(planAudit(execution));
+  find("#plan-download").onclick = () => {
+    const appendix = audit.cloneNode(true);
+    if (reference) appendix.prepend(element("h3", `Compared with ${reference.completed}`), comparison.cloneNode(true));
+    const rows = execution.stages.map((stage, index) => [
+      `${index + 1}. ${stageTitle(stage)}\n${stage.model}`, `${stage.dataset}\n${stage.digest}`,
+      stage.policy, stage.verdict, stage.summary, stage.fingerprint
+    ]);
+    downloadReport("Offline test plan", "test-plan.html",
+      `Synthetic mock results only. No SQLite writes. ${execution.name || "Untitled plan"} · ${execution.completed} · ${execution.summary}`,
+      ["Stage / model", "Dataset / SHA-256", "Policy", "Verdict", "Cases", "Replay SHA-256"], rows, appendix);
+  };
+}
+
 find("#build-plan").onclick = () => {
+  find("#keep-plan").open = false;
   const dialog = find("#test-plan"), picker = find("#plan-version"), add = find("#plan-add");
   const next = find("#plan-next"), back = find("#plan-back"), close = find("#plan-close");
   const stop = find("#plan-stop"), status = find("#plan-status"), download = find("#plan-download");
@@ -1933,19 +2133,120 @@ find("#build-plan").onclick = () => {
   });
   const stages = [];
   let running = false, interrupted = false;
-  const title = entry => `${entry.name} · v${entry.version}`;
+  const plans = find("#plan-picker"), name = find("#plan-name"), save = find("#plan-save");
+  const load = find("#plan-load"), removePlan = find("#plan-delete");
+  const record = find("#plan-record"), history = find("#plan-history"), feedback = find("#plan-feedback");
+  const comparison = find("#plan-comparison"), reference = find("#plan-reference"), selected = find("#plan-result");
+  const definition = () => ({stop: stop.checked, stages: stages.map(stageReference)});
+  const matchesPlan = plan => plan.stop === stop.checked && JSON.stringify(plan.stages) === JSON.stringify(definition().stages);
+  function listPlans(selected) {
+    plans.replaceChildren(...planNames().map(label => new Option(label, label)));
+    find("#saved-plans").hidden = !plans.options.length;
+    if (selected) plans.value = selected;
+  }
+  save.onclick = () => {
+    const label = name.value.trim();
+    if (!label) {
+      status.textContent = "Enter a plan name.";
+      name.focus();
+      return;
+    }
+    try {
+      const key = planPrefix + label;
+      let executions = [];
+      if (localStorage.getItem(key) !== null) {
+        if (!confirm(`Replace the stages of “${label}” and retain its saved results?`)) return;
+        executions = readPlan(label).executions ?? [];
+      }
+      localStorage.setItem(key, JSON.stringify({...definition(), executions}));
+      listPlans(label);
+      status.textContent = `Saved “${label}” in this browser.`;
+    } catch { status.textContent = "Plan not saved. Check browser storage permissions and available space."; }
+  };
+  load.onclick = () => {
+    try {
+      const plan = readPlan(plans.value);
+      const restored = plan.stages.map(ref => versions.find(entry => entry.name === ref.name &&
+        entry.saved === ref.saved && entry.version === ref.version && entry.state.digest === ref.digest));
+      if (restored.includes(undefined) || new Set(restored).size !== restored.length) {
+        status.textContent = "Plan not opened. A required project version is missing or duplicated.";
+        return;
+      }
+      if (stages.length && !confirm("Replace the current stage selection?")) return;
+      stages.splice(0, stages.length, ...restored);
+      stop.checked = plan.stop;
+      name.value = plans.value;
+      find("#keep-plan").open = true;
+      arrange();
+    } catch { status.textContent = "Cannot open this saved plan."; }
+  };
+  history.onclick = () => {
+    try {
+      const executions = readPlan(plans.value).executions;
+      if (!executions?.length) {
+        status.textContent = "No results saved for this plan.";
+        return;
+      }
+      const options = () => executions.map((execution, index) => new Option(
+        `#${executions.length - index} · ${new Date(execution.completed).toLocaleString()}`, index));
+      selected.replaceChildren(...options());
+      reference.replaceChildren(new Option("No comparison", ""), ...options());
+      function display() {
+        try {
+          const current = executions[selected.value];
+          for (const option of reference.options) option.disabled = option.value === selected.value;
+          if (reference.value === selected.value) reference.value = "";
+          showPlanReport(current, executions[reference.value]);
+          status.textContent = current.summary;
+          download.hidden = false;
+        } catch {
+          status.textContent = "Cannot read this saved result.";
+          find("#plan-audit").hidden = download.hidden = true;
+          comparison.querySelector(".scroll").replaceChildren();
+        }
+      }
+      if (executions.length > 1) reference.value = "1";
+      selected.onchange = reference.onchange = display;
+      find("#plan-step").textContent = `Result history · ${plans.value}`;
+      back.textContent = "Back to plans";
+      find("#plan-editor").hidden = next.hidden = true;
+      find("#plan-stages").replaceChildren();
+      comparison.hidden = back.hidden = false;
+      display();
+    } catch { status.textContent = "Cannot open plan history."; }
+  };
+  removePlan.onclick = () => {
+    if (!confirm(`Delete local plan “${plans.value}” and its saved results?`)) return;
+    try {
+      localStorage.removeItem(planPrefix + plans.value);
+      listPlans();
+      projectOverview();
+      status.textContent = "Saved plan deleted. Project versions are unchanged.";
+    } catch { status.textContent = "Cannot delete this plan."; }
+  };
+  name.value = "";
+  listPlans();
   stop.checked = false;
   function arrange() {
+    find("#plan-options").hidden = !stages.length;
+    find("#add-stage").hidden = !versions.length;
+    add.classList.toggle("primary", !stages.length);
+    back.textContent = "Edit stages";
+    feedback.textContent = "";
+    record.hidden = comparison.hidden = true;
+    selected.onchange = reference.onchange = record.onclick = download.onclick = null;
+    find("#plan-audit").hidden = true;
+    find("#plan-audit").replaceChildren();
     find("#plan-step").textContent = "1 of 3 · Choose stages";
     find("#plan-editor").hidden = next.hidden = false;
     back.hidden = download.hidden = true;
     next.textContent = "Review plan";
-    next.disabled = !stages.length;
+    next.disabled = save.disabled = !stages.length;
     next.onclick = review;
-    status.textContent = counted(stages.length, "stage");
+    status.textContent = versions.length ? counted(stages.length, "stage") : "No project versions available.";
     picker.replaceChildren();
     versions.forEach((entry, index) => {
-      if (!stages.includes(entry)) picker.add(new Option(title(entry), index));
+      if (!stages.includes(entry)) picker.add(new Option(stageTitle(entry), index));
     });
     add.disabled = picker.disabled = !picker.options.length;
     if (picker.disabled) picker.add(new Option("All versions added", ""));
@@ -1957,10 +2258,11 @@ find("#build-plan").onclick = () => {
     stages.forEach((entry, index) => {
       const item = element("li"), line = element("div", null, "line");
       const {dataset, mock, policy} = entry.state;
-      line.append(element("strong", title(entry)));
+      line.append(element("strong", stageTitle(entry)));
       if (editable) {
         const position = element("select");
-        position.setAttribute("aria-label", `Position of ${title(entry)}`);
+        position.hidden = stages.length < 2;
+        position.setAttribute("aria-label", `Position of ${stageTitle(entry)}`);
         stages.forEach((other, slot) => position.add(new Option(`Stage ${slot + 1}`, slot)));
         position.selectedIndex = index;
         position.onchange = () => {
@@ -1981,10 +2283,17 @@ find("#build-plan").onclick = () => {
       list.append(item);
     });
   }
+  let canRecord = false;
   function review() {
+    find("#plan-options").hidden = true;
     find("#plan-step").textContent = "2 of 3 · Review stages";
     find("#plan-editor").hidden = true;
     status.textContent = stop.checked ? "Stop on policy failure" : "Continue on policy failure";
+    canRecord = false;
+    if (name.value.trim()) {
+      try { canRecord = matchesPlan(readPlan(name.value.trim())); } catch { canRecord = false; }
+      if (!canRecord) feedback.textContent = "This selection is not saved. Save the plan before running to keep results locally.";
+    }
     back.hidden = false;
     next.textContent = "Run offline";
     next.onclick = run;
@@ -1998,12 +2307,13 @@ find("#build-plan").onclick = () => {
     next.onclick = () => { interrupted = next.disabled = true; };
     close.disabled = true;
     find("#plan-step").textContent = "3 of 3 · Results";
-    const rows = [];
+    const results = [];
     let passed = 0, failed = 0, errors = 0;
     for (const [index, entry] of stages.entries()) {
       const item = find("#plan-stages").children[index];
-      const {mock, dataset, digest, policy} = entry.state;
+      const {mock, dataset, policy} = entry.state;
       let verdict = "Skipped", summary = "Not evaluated", fingerprint = "";
+      let checks = null;
       if (!interrupted) {
         status.textContent = `Running stage ${index + 1} of ${stages.length}`;
         item.lastElementChild.textContent = "Running";
@@ -2012,6 +2322,7 @@ find("#build-plan").onclick = () => {
           const {counts, total, replay_sha256} = result.report;
           verdict = result.status;
           fingerprint = replay_sha256;
+          checks = comparisonChecks(result.report);
           summary = `${counts.correct || 0}/${total} correct · ${counts.incomplete || 0} incomplete`;
           if (verdict === "PASS") passed++;
           else {
@@ -2030,26 +2341,46 @@ find("#build-plan").onclick = () => {
       }
       const tone = {PASS: "good", FAIL: "bad", Error: "bad", Skipped: "pending"};
       item.lastElementChild.replaceWith(badge(verdict, tone[verdict]), element("p", summary));
-      rows.push([`${index + 1}. ${title(entry)}\n${mock.model}`, `${dataset.dataset}\n${digest}`,
-        policyText(dataset.dataset, policy.settings), verdict, verdict === "Error" ? "Stage error" : summary, fingerprint]);
+      results.push({...stageReference(entry), model: mock.model, dataset: dataset.dataset,
+        policy: policyText(dataset.dataset, policy.settings), checks, verdict,
+        summary: verdict === "Error" ? "Stage error" : summary, fingerprint});
     }
     const skipped = stages.length - passed - failed - errors;
     status.textContent = `${passed} passed · ${failed} failed · ${counted(errors, "error")} · ${skipped} skipped`;
     next.hidden = true;
     back.hidden = download.hidden = false;
     close.disabled = running = false;
-    download.onclick = () => downloadReport("Offline test plan", "test-plan.html",
-      `Synthetic mock results only. No history writes. ${status.textContent}`,
-      ["Stage / model", "Dataset / SHA-256", "Policy", "Verdict", "Cases", "Replay SHA-256"], rows);
+    const execution = {name: name.value.trim(), completed: new Date().toISOString(), summary: status.textContent, stages: results};
+    showPlanReport(execution);
+    if (canRecord) {
+      record.hidden = record.disabled = false;
+      record.onclick = () => {
+        try {
+          const plan = readPlan(execution.name);
+          if (!matchesPlan(plan)) {
+            feedback.textContent = "The saved plan differs. Save the updated stages and run again.";
+            return;
+          }
+          plan.executions = [execution, ...(plan.executions ?? [])].slice(0, 10);
+          localStorage.setItem(planPrefix + execution.name, JSON.stringify(plan));
+          record.disabled = true;
+          feedback.textContent = "Result saved locally. The latest 10 results are retained.";
+        } catch { feedback.textContent = "Result not saved. Check the saved plan and browser storage."; }
+      };
+    }
   }
   add.onclick = () => { stages.push(versions[Number(picker.value)]); arrange(); };
   back.onclick = arrange;
   close.onclick = () => dialog.close();
   dialog.oncancel = event => { if (running) event.preventDefault(); };
   dialog.onclose = () => {
+    find("#plan-audit").replaceChildren();
+    comparison.querySelector(".scroll").replaceChildren();
+    selected.onchange = reference.onchange = record.onclick = history.onclick = null;
     find("#plan-stages").replaceChildren();
     picker.replaceChildren();
     add.onclick = back.onclick = next.onclick = download.onclick = null;
+    load.onclick = removePlan.onclick = save.onclick = null;
     dialog.onclose = dialog.oncancel = close.onclick = null;
   };
   arrange();
@@ -2057,7 +2388,7 @@ find("#build-plan").onclick = () => {
 };
 
 window.addEventListener("storage", event => {
-  if (!find("#actions").hidden && (!event.key || event.key.startsWith(draftPrefix))) {
+  if (!find("#actions").hidden && (!event.key || event.key.startsWith(draftPrefix) || event.key.startsWith(planPrefix))) {
     projectResults.clear();
     projectOverview();
   }
@@ -2111,7 +2442,12 @@ function listDrafts() {
     list.append(row);
   }
 }
-find("#library").ontoggle = () => { if (find("#library").open) listDrafts(); };
+find("#library").ontoggle = () => {
+  if (!find("#task-picker").hidden) {
+    find("#action-title").textContent = find("#library").open ? "Project library" : "Choose a task";
+  }
+  if (find("#library").open) listDrafts();
+};
 const exampleDataset = {
   dataset: "colors-demo-v1", cases: [
     {id: "public-a", access: "public", record: "Item A is blue.", expected: "blue"},
@@ -2167,7 +2503,7 @@ function showTasks() {
   openProject.value = "";
   if (find("#library").open) listDrafts();
   fields.replaceChildren();
-  find("#action-title").textContent = "Choose a task";
+  find("#action-title").textContent = find("#library").open ? "Project library" : "Choose a task";
   find("#all-tasks").hidden = true;
   find(".action-body").hidden = true;
   find("#task-picker").hidden = false;

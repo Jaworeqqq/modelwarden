@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ModelWarden | Evaluation history</title>
+  <title>ModelWarden | Offline evaluations</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
   <script defer src="/actions.js"></script>
@@ -11,6 +11,11 @@
 <body>
   <header>
     <strong class="brand"><span class="mark" aria-hidden="true"></span>ModelWarden</strong>
+    <nav id="views" aria-label="Workspace" hidden>
+      <button id="home-view" aria-pressed="true">Start</button>
+      <button id="runs-view" aria-pressed="false">Saved runs <span id="run-total"></span></button>
+      <button id="library-view" aria-haspopup="dialog">Drafts &amp; templates</button>
+    </nav>
     <span class="mode">Local &middot; Read-only</span>
     <button id="new-evaluation" class="primary" aria-haspopup="dialog" hidden>New evaluation</button>
     <button id="actions" aria-haspopup="dialog" hidden>All tasks</button>
@@ -20,6 +25,15 @@
     </details>
   </header>
   <p id="notice" role="status">Loading evaluations...</p>
+  <section id="start" aria-labelledby="start-title" hidden>
+    <h2 id="start-title">What would you like to test?</h2>
+    <div class="start-options">
+      <button data-start="example" aria-haspopup="dialog"><strong>Try an example</strong><span>4 mock responses &middot; No files needed</span></button>
+      <button data-start="evaluate" aria-haspopup="dialog"><strong>Evaluate responses</strong><span>One replay JSON file</span></button>
+      <button data-start="compare" aria-haspopup="dialog"><strong>Compare two runs</strong><span>Before and after replay files</span></button>
+      <button data-start="project" aria-haspopup="dialog"><strong>New test project</strong><span>Cases, mock responses and policy</span></button>
+    </div>
+  </section>
   <details id="overview" open hidden>
     <summary>Quality overview <span id="overview-count"></span></summary>
     <section id="saved-overview" hidden>
@@ -38,15 +52,6 @@
       <div id="project-rows"></div>
     </section>
   </details>
-  <section id="start" aria-labelledby="start-title" hidden>
-    <div class="line"><h2 id="start-title">Start an evaluation</h2><span class="badge">No saved runs</span></div>
-    <div class="start-options">
-      <button data-start="evaluate" aria-haspopup="dialog"><strong>Evaluate responses</strong><span>Replay JSON and a dataset</span></button>
-      <button data-start="example" aria-haspopup="dialog"><strong>Try an example</strong><span>4 mock responses &middot; No files needed</span></button>
-      <button data-start="project" aria-haspopup="dialog"><strong>New test project</strong><span>Dataset, mock responses and policy</span></button>
-      <button data-start="compare" aria-haspopup="dialog"><strong>Compare two runs</strong><span>Earlier and later replay files</span></button>
-    </div>
-  </section>
   <main hidden>
     <aside>
       <h2>Runs <span id="count" aria-live="polite"></span></h2>
@@ -111,21 +116,46 @@
       <button id="plan-close">Close</button>
     </div>
     <div class="plan-body">
-      <div class="line"><strong id="plan-step"></strong><span class="badge">Mock only &middot; No history writes</span></div>
+      <div class="line"><strong id="plan-step" tabindex="-1"></strong><span class="badge">Mock only &middot; No history writes</span></div>
       <div id="plan-editor">
-        <div class="line">
+        <div id="saved-plans" class="line" hidden>
+          <label>Saved plan<select id="plan-picker"></select></label>
+          <button id="plan-load">Open plan</button>
+          <button id="plan-history">History</button>
+          <button id="plan-delete" class="danger">Delete</button>
+        </div>
+        <div id="add-stage" class="line">
           <label>Project version<select id="plan-version"></select></label>
           <button id="plan-add">Add stage</button>
         </div>
-        <label><input id="plan-stop" type="checkbox"> Stop after the first failed policy</label>
       </div>
       <ol id="plan-stages"></ol>
+      <div id="plan-options" hidden>
+        <label><input id="plan-stop" type="checkbox"> Stop after the first failed policy</label>
+        <details id="keep-plan">
+          <summary>Save for reuse</summary>
+          <div class="line">
+            <label>Plan name<input id="plan-name" maxlength="80" autocomplete="off"></label>
+            <button id="plan-save">Save plan locally</button>
+          </div>
+        </details>
+      </div>
       <p id="plan-status" role="status"></p>
+      <div id="plan-comparison" hidden>
+        <div class="line">
+          <label>Reference<select id="plan-reference"></select></label>
+          <label>Selected result<select id="plan-result"></select></label>
+        </div>
+        <div class="scroll"></div>
+      </div>
+      <section id="plan-audit" hidden></section>
       <div class="line">
         <button id="plan-back" hidden>Edit stages</button>
         <button id="plan-next" class="primary">Review plan</button>
+        <button id="plan-record" hidden>Save result locally</button>
         <button id="plan-download" hidden>Download plan HTML</button>
       </div>
+      <p id="plan-feedback" class="meta" role="status"></p>
     </div>
   </dialog>
   <dialog id="workspace" aria-labelledby="action-title">
